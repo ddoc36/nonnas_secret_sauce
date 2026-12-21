@@ -1,21 +1,77 @@
-MIT License
+NSS - Nonna's Secret Sauce
+Source-Available License
 
-Copyright (c) 2026 Davide
+Copyright (c) 2026 ddoc36. All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+This license covers the NSS mobile app (Android app and web app), the NSS desktop
+app, their source code, the APK and executable builds, the NSS name, the logo and
+the other images and texts in this repository (together, "the Software").
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+The source code is published so that anyone can check what the Software does and
+how it protects their data. Publishing it does not make it open source.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+
+1. WHAT YOU MAY DO
+
+   a. Download, install and use the official, unmodified Software, free of charge,
+      on your own devices, for personal or work use.
+   b. Read and study the source code.
+   c. Build the Software from the unmodified source code, only to check that it
+      matches the official release, and only for your own use.
+   d. Share links to the official repository, https://github.com/ddoc36/NSS,
+      and to its releases.
+   e. Report problems and suggest changes to the copyright holder, through the
+      official repository.
+
+
+2. WHAT YOU MAY NOT DO
+
+   Unless the copyright holder has given you written permission, you may not:
+
+   a. Modify, adapt, translate or build upon the Software or any part of it, or
+      create derivative works from it.
+   b. Sell, rent, lease, lend or sublicense the Software, or charge any fee for
+      downloading, installing, accessing or using it, or include it in a paid
+      product or service.
+   c. Redistribute the Software, modified or not, outside the official repository,
+      for example on app stores, download sites or file-sharing services.
+   d. Remove or change any copyright notice, or use the NSS name or logo for any
+      other product, or in a way that suggests a copy comes from the copyright
+      holder when it does not.
+
+   Forking the repository on GitHub is allowed only to the extent that GitHub's
+   Terms of Service require. A fork may not be modified, published as a separate
+   app, or used to distribute the Software.
+
+
+3. THIRD-PARTY COMPONENTS
+
+   Some files are written by others and keep their own licenses, which this
+   license does not change:
+   - NSS_mobile/docs/vendor/argon2.umd.min.js (hash-wasm), MIT License, see
+     NSS_mobile/docs/vendor/LICENSE-hash-wasm.txt;
+   - NSS_mobile/docs/vendor/qrcode.js (QR Code Generator by Kazuhiko Arase),
+     MIT License, see the notice at the top of the file;
+   - the Python packages listed in NSS_desktop/requirements.txt, which are not
+     part of this repository and are installed separately.
+
+
+4. END OF THE LICENSE
+
+   If you break any of these terms, your rights under this license end
+   automatically, and you must delete all copies of the Software you have.
+
+
+5. NO WARRANTY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+   IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+   CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE,
+   INCLUDING ANY LOSS OF PASSWORDS OR OTHER DATA.
+
+
+For any permission not given here, contact the copyright holder through
+https://github.com/ddoc36.
