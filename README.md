@@ -293,7 +293,7 @@ android/              the Android shell: MainActivity (WebView), NssAutofillServ
                       AutofillActivity, Biometric (Keystore + fingerprint / face), build-apk.sh
 brand/                the logo as SVG (full, small, one colour, with the NSS lettering)
 tests/security.mjs    the penetration-test attacks, as repeatable tests
-screenshots/          pictures for this page
+screenshots/          pictures for the README
 ```
 
 **NSS_desktop/**
@@ -310,6 +310,7 @@ screenshots/          pictures for this page
 | `brand/` | The logo as SVG (full, small, one colour, with the NSS lettering) |
 | `tests/` | `test_vault.py`, `test_security.py`, `test_surprises.py`, `test_gui.py` |
 | `build.bat` | One-click Windows build with PyInstaller |
+| `screenshots/` | Pictures for the README |
 | `requirements.txt` | The Python packages NSS needs |
 
 ## Languages
