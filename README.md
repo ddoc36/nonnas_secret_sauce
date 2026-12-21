@@ -226,7 +226,7 @@ NSS 1.0.0 was **penetration-tested** before release, on both versions: offline c
 
 ### Mobile: the APK
 
-Optional: to use NSS on your phone, the ready-made APK from the Releases page is all you need. This section is for anyone who wants to check the code and rebuild the APK from it.
+Optional: to use NSS on your phone, the ready-made APK from the Releases page is all you need. This section is for anyone who wants to check that the official APK matches the code, as the [license](LICENSE) allows.
 
 You need Linux (or WSL) and these packages:
 
@@ -318,10 +318,12 @@ NSS starts in your system language (English or Italian). Change it any time from
 
 ## Contributing
 
-Bug reports and ideas are welcome: open an issue and say whether you use the mobile or the desktop version. **Security problems:** don't open a public issue. Report them privately from the repository's **Security** tab > **Report a vulnerability**, with what an attacker can do, the steps and your version, phone or operating system. For code changes, run all the tests before sending a pull request.
+Bug reports and ideas are welcome: open an issue and say whether you use the mobile or the desktop version. **Security problems:** don't open a public issue. Report them privately from the repository's **Security** tab > **Report a vulnerability**, with what an attacker can do, the steps and your version, phone or operating system. The code is published so you can check what NSS does; changes to it are made only by the author, so please suggest them in an issue rather than a pull request.
 
 **Never post your `vault.json`** in an issue.
 
 ## License
 
-[MIT](LICENSE). Free to use, change and share.
+NSS is **source-available, not open source**. You may download and use the official app for free and read all of its code, but you may not modify it, redistribute it or sell it. The full terms are in [LICENSE](LICENSE).
+
+The third-party code in `NSS_mobile/docs/vendor/` (hash-wasm and the QR code generator) keeps its own MIT license.
