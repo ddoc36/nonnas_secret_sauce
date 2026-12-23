@@ -156,7 +156,7 @@ def password_weakness(pw: str) -> str:
 def generate_password(length: int = 20) -> str:
     ambiguous = "Il1O0o"
     groups = ["".join(c for c in g if c not in ambiguous) for g in (
-        string.ascii_lowercase, string.ascii_uppercase, string.digits, "!@#$%^&*()-_=+[]{}|;:,.<>?")]
+        string.ascii_lowercase, string.ascii_uppercase, string.digits, "!@#$%^&*")]
     pool = "".join(groups)
     chars = [secrets.choice(g) for g in groups]            # at least one character per group
     chars += [secrets.choice(pool) for _ in range(max(length, 12) - len(chars))]
