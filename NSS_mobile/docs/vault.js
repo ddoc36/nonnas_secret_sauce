@@ -163,7 +163,7 @@ export function passwordWeakness(pw) {
 
 export function generatePassword(length = 20) {
   const ambiguous = "Il1O0o";
-  const groups = ["abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "!@#$%^&*()-_=+[]{}|;:,.<>?"]
+  const groups = ["abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789", "!@#$%^&*"]
     .map((g) => [...g].filter((c) => !ambiguous.includes(c)).join(""));
   const pool = groups.join("");
   const chars = groups.map((g) => g[randInt(g.length)]);          // at least one character per group
