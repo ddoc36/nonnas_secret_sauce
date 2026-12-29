@@ -1,0 +1,110 @@
+{
+ "description": {
+  "message": "Compila i tuoi accessi dall'app desktop NSS. Offline: parla solo con NSS su questo computer."
+ },
+ "only_https": {
+  "message": "NSS funziona solo sulle pagine https. Apri la pagina di accesso del sito."
+ },
+ "locked": {
+  "message": "NSS è bloccato. Sbloccalo, poi torna qui."
+ },
+ "locked_short": {
+  "message": "NSS è bloccato"
+ },
+ "unlock": {
+  "message": "Sblocca"
+ },
+ "open_nss": {
+  "message": "Apri NSS"
+ },
+ "retry": {
+  "message": "Riprova"
+ },
+ "hide": {
+  "message": "Nascondi in questa pagina"
+ },
+ "no_host": {
+  "message": "Il browser non riesce a raggiungere NSS. In NSS apri Impostazioni > Estensione del browser e attivala, poi riprova."
+ },
+ "not_running": {
+  "message": "NSS non è aperto. Aprilo e sbloccalo, poi riprova."
+ },
+ "busy": {
+  "message": "NSS non ha risposto. Chiudi le eventuali finestre di NSS in attesa, poi riprova."
+ },
+ "save_failed": {
+  "message": "NSS non è riuscito a salvare il collegamento."
+ },
+ "not_found": {
+  "message": "Quell'account è cambiato. Riprova."
+ },
+ "unexpected": {
+  "message": "Qualcosa è andato storto. Riprova."
+ },
+ "connect_title": {
+  "message": "Collega questo browser"
+ },
+ "connect_text": {
+  "message": "In NSS apri Impostazioni > Estensione del browser e scrivi qui il codice che vedi. Si fa una volta sola."
+ },
+ "code": {
+  "message": "Codice di 6 cifre"
+ },
+ "connect": {
+  "message": "Collega"
+ },
+ "wrong_code": {
+  "message": "Codice sbagliato."
+ },
+ "no_code": {
+  "message": "Il codice è scaduto. Chiedine uno nuovo a NSS."
+ },
+ "none": {
+  "message": "Nessun account per $1"
+ },
+ "none_hint": {
+  "message": "Aggiungilo a NSS, oppure collega un account che hai già. La prossima volta NSS lo suggerisce da solo."
+ },
+ "add": {
+  "message": "Aggiungi un account per questo sito"
+ },
+ "no_fields": {
+  "message": "Nessun campo di accesso in questa pagina."
+ },
+ "moved": {
+  "message": "La pagina è cambiata: non ho compilato nulla."
+ },
+ "blocked_page": {
+  "message": "Il browser non permette di compilare questa pagina."
+ },
+ "save_title": {
+  "message": "Salvare questo accesso?"
+ },
+ "save_question": {
+  "message": "La prossima volta NSS lo suggerisce su $1."
+ },
+ "update_title": {
+  "message": "Aggiornare la password?"
+ },
+ "update_question": {
+  "message": "In NSS la password per $1 è diversa."
+ },
+ "no_user": {
+  "message": "Nessun nome utente"
+ },
+ "save": {
+  "message": "Salva"
+ },
+ "dont_save": {
+  "message": "Non salvare"
+ },
+ "saved": {
+  "message": "Salvato in NSS"
+ },
+ "save_locked": {
+  "message": "Sblocca NSS, poi premi di nuovo Salva."
+ },
+ "again": {
+  "message": "Clicca di nuovo. Se non succede nulla, la pagina sta coprendo NSS: usa il pulsante NSS in alto nel browser."
+ }
+}
