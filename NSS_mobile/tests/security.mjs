@@ -33,6 +33,8 @@ ok(await open({ ...good, rec: "x" }) === "err:corrupted" && await open({ ...good
 ok(await open({ ...good, rec: [...good.rec, ...good.rec, ...good.rec] }) === "err:corrupted", "at most 16 recovery slots");
 ok(await V.Vault.openWithCode(text, "AAAA-AAAA-AAAA-AAAA", async () => {}).then(() => false, (e) => e instanceof V.BadCredentials), "a wrong recovery code is refused");
 ok(await V.Vault.openWithCode(JSON.stringify({ ...good, rec: good.rec.map(flip) }), "AAAA-AAAA-AAAA-AAAA", async () => {}).then(() => false, (e) => e instanceof V.BadCredentials), "tampered recovery slots open nothing");
+for (const rkdf of [{ t: 2, m: 67108864, p: 1 }, { t: 1000, m: 19456, p: 1 }, null]) ok(await open({ ...good, rkdf }) === "err:corrupted", "absurd Argon2 settings for the codes");
+ok(await open({ ...good, v: 3 }) === "bad", "version 4 cannot be passed off as version 3");
 ok(await open(good) === "opened", "original vault");
 console.log("tampering: OK");
 
@@ -48,7 +50,7 @@ const data = JSON.parse(JSON.stringify({ totp: "JBSWY3DPEHPK3PXP", last_step: "x
   { site: 7, user: null, pass: { a: 1 }, logo: 12, url: 3, dish: ["x"] }, { site: "Bomb", user: "u", pass: "p", logo: png(30000, 30000) },
   { site: "Ok", user: "u", pass: "p", logo: png(100, 100) }] }).replace('"site":"Ok"', '"__proto__":{"admin":true},"site":"Ok"'));
 const nonce = webcrypto.getRandomValues(new Uint8Array(12));
-const ct = await webcrypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("nss-vault-v3") }, key, new TextEncoder().encode(JSON.stringify(data)));
+const ct = await webcrypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: new TextEncoder().encode("nss-vault-v4") }, key, new TextEncoder().encode(JSON.stringify(data)));
 const h = await V.Vault.open(JSON.stringify({ ...good, nonce: Buffer.from(nonce).toString("base64"), data: Buffer.from(ct).toString("base64") }), PW, async () => {});
 ok(h.entries.map((e) => e.site).join() === ",Bomb,Ok" && h.entries.every((e) => typeof e.pass === "string"), "entries cleaned");
 ok(h.entries[1].logo === null && h.entries[2].logo !== null, "image bomb dropped, real icon kept");
