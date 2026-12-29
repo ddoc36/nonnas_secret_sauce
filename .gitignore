@@ -1,0 +1,15 @@
+# never publish these
+vault.json
+NSS-backup*.json
+settings.json
+*.bak
+*.tmp
+*.jks
+*.keystore
+
+# made by the tools
+__pycache__/
+venv/
+build/
+dist/
+node_modules/
