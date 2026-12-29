@@ -432,22 +432,22 @@ class Eggs:
         lang = "it" if i18n.get_lang() == "it" else "en"
         r = RECIPES[dish][lang]
         c = self.c
-        card = ctk.CTkFrame(parent, fg_color=c["card"], border_width=2, border_color=c["primary"], corner_radius=16)
+        card = ctk.CTkFrame(parent, fg_color=c["card"], border_width=1, border_color=c["primary"], corner_radius=16)
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=18, pady=(14, 4))
         img = self.jar_image(" ", None, dish)
         ctk.CTkLabel(head, image=ctk.CTkImage(img, size=(64, 80)), text="").pack(side="left")
-        ctk.CTkLabel(head, text=t("dish_" + dish), font=("Inter", 22, "bold"), text_color=c["primary"]).pack(side="left", padx=14)
+        ctk.CTkLabel(head, text=t("dish_" + dish), font=("Sansita", 26, "bold"), text_color=c["text"]).pack(side="left", padx=14)
         wrap = 620
 
         def heading(text):
-            ctk.CTkLabel(card, text=text.upper(), font=("Inter", 12, "bold"), text_color=c["text2"], anchor="w").pack(fill="x", padx=20, pady=(12, 2))
+            ctk.CTkLabel(card, text=text, font=(c["ui"], 13, "bold"), text_color=c["text2"], anchor="w").pack(fill="x", padx=20, pady=(12, 2))
         heading(t("recipe_ing"))
         for x in r["ing"]:
             ctk.CTkLabel(card, text="•  " + x, text_color=c["text"], anchor="w", justify="left", wraplength=wrap).pack(fill="x", padx=26)
         heading(t("recipe_steps"))
         for n, x in enumerate(r["steps"], 1):
             ctk.CTkLabel(card, text=f"{n}.  {x}", text_color=c["text"], anchor="w", justify="left", wraplength=wrap).pack(fill="x", padx=26, pady=2)
-        ctk.CTkLabel(card, text=f"“{PROVERBS[lang][pv]}”", font=("Inter", 13, "italic"), text_color=c["text2"]).pack(pady=(12, 14))
+        ctk.CTkLabel(card, text=f"“{PROVERBS[lang][pv]}”", font=(c["ui"], 13, "italic"), text_color=c["text2"]).pack(pady=(12, 14))
         card.nss_recipe = dish                                  # for tests
         return card

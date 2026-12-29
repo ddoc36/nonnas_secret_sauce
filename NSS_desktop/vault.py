@@ -2,15 +2,19 @@
 
 It does not depend on the GUI, so it can be used and tested on its own.
 
-vault.json format, version 3 (NSS 1.1), the same as the phone app (vault.js):
-    {"v": 3, "kdf": {...}, "salt": "...", "wrap": "...", "rec": ["...", ...], "nonce": "...", "data": "..."}
+vault.json format, version 4 (NSS 1.2), the same as the phone app (vault.js). It is built only from primitives that known
+quantum computer attacks do not break:
+    {"v": 4, "kdf": {...}, "salt": "...", "wrap": "...", "rkdf": {...}, "rsalt": "...", "rec": ["...", ...],
+     "nonce": "...", "data": "..."}
 - "data" is the whole content (entries, TOTP secret) encrypted with AES-256-GCM by a random 32-byte vault key (DEK).
 - "wrap" = nonce + AES-GCM(DEK) with a key from Argon2id(master password, salt).
-- "rec" = one item per recovery code: salt + nonce + AES-GCM(DEK) with SHA-256("nss-v3-recovery" + salt + code).
-  A code has 16 random characters (about 79 bits), so a fast hash is enough. Each code can open the vault on its own
-  and set a new password ("I forgot my password").
-Version 2 (NSS 1.0) took the data key straight from the password; it still opens, and logging in with the password
-turns it into version 3 with new recovery codes.
+- "rec" = one item per recovery code: nonce + AES-GCM(DEK) with a key from Argon2id(code, rsalt).
+  A code has 28 random characters (about 138 bits): even a quantum search (Grover), which halves the bits, leaves about
+  2^69 Argon2id runs. Each code can open the vault on its own and set a new password ("I forgot my password").
+Version 3 (NSS 1.1) had codes of 16 characters (about 79 bits) and SHA-256("nss-v3-recovery" + salt + code) as their key.
+Version 2 (NSS 1.0) took the data key straight from the password.
+Both still open; upgrade(password), called after a complete login, turns them into version 4 with a new vault key and new
+recovery codes.
 Nothing is stored in clear text on disk, not even the site names.
 """
 import re
@@ -26,6 +30,7 @@ import time
 from pathlib import Path
 
 import pyotp
+from argon2.exceptions import HashingError
 from argon2.low_level import Type, hash_secret_raw
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -34,8 +39,13 @@ ISSUER = "NSS"                                  # name shown in the Authenticato
 MIN_PASSWORD = 10
 TOTP_STEP = 30                                  # seconds a code stays valid
 KDF = {"t": 3, "m": 65536, "p": 4}              # Argon2id: 3 passes, 64 MiB, 4 lanes
+RKDF = {"t": 2, "m": 19456, "p": 1}             # Argon2id for the recovery codes: 2 passes, 19 MiB
+CODE_LENGTH = 28
 AAD = b"dnm-vault-v2"                           # version 2 data
 AAD3, AAD_PW, AAD_RC = b"nss-vault-v3", b"nss-v3-wrap-pw", b"nss-v3-wrap-rc"
+AAD4, AAD_PW4, AAD_RC4 = b"nss-vault-v4", b"nss-v4-wrap-pw", b"nss-v4-wrap-rc"
+DATA_AAD = {2: AAD, 3: AAD3, 4: AAD4}
+PW_AAD = {3: AAD_PW, 4: AAD_PW4}
 MAX_CODES = 16
 RECOVERY_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"   # no I, L, O, 0, 1
 
@@ -87,10 +97,10 @@ def verify_code(secret: str, code: str) -> bool:
 
 
 def new_recovery_codes(n: int = 8) -> list[str]:
-    """Recovery codes: 16 characters in four groups, e.g. K7QM-2XRA-9PDT-W4HN."""
+    """Recovery codes: 28 characters in seven groups, e.g. K7QM-2XRA-9PDT-W4HN-C6TB-Y3FE-M8JS."""
     def one():
-        raw = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(16))
-        return "-".join(raw[i:i + 4] for i in range(0, 16, 4))
+        raw = "".join(secrets.choice(RECOVERY_ALPHABET) for _ in range(CODE_LENGTH))
+        return "-".join(raw[i:i + 4] for i in range(0, CODE_LENGTH, 4))
     return [one() for _ in range(n)]
 
 
@@ -102,6 +112,7 @@ def _hash_code(code: str) -> str:                   # version 2 only
     return hashlib.sha256(norm_code(code).encode()).hexdigest()
 
 
+# version 3 (NSS 1.1) recovery items
 def _code_key(salt: bytes, code: str) -> bytes:
     return hashlib.sha256(b"nss-v3-recovery" + salt + norm_code(code).encode()).digest()
 
@@ -122,6 +133,32 @@ def _unwrap_code(rec: list, code: str):
             continue
         try:
             return AESGCM(_code_key(b[:16], code)).decrypt(b[16:28], b[28:], AAD_RC), i
+        except InvalidTag:
+            continue
+    return None
+
+
+# version 4 recovery items
+def _slow_code_key(code: str, rsalt: bytes, rkdf: dict) -> bytes:
+    return _derive(norm_code(code) or "-", rsalt, rkdf)
+
+
+def _wrap_code4(dek: bytes, code: str, rsalt: bytes, rkdf: dict) -> str:
+    iv = os.urandom(12)
+    return _b64(iv + AESGCM(_slow_code_key(code, rsalt, rkdf)).encrypt(iv, dek, AAD_RC4))
+
+
+def _unwrap_code4(rec: list, code: str, rsalt: bytes, rkdf: dict):
+    key = AESGCM(_slow_code_key(code, rsalt, rkdf))
+    for i, item in enumerate(rec):
+        try:
+            b = base64.b64decode(item, validate=True)
+        except ValueError:
+            continue
+        if len(b) != 12 + 48:
+            continue
+        try:
+            return key.decrypt(b[:12], b[12:], AAD_RC4), i
         except InvalidTag:
             continue
     return None
@@ -175,19 +212,53 @@ def check_blob(text: str) -> dict:
         blob = json.loads(text)
     except (ValueError, TypeError):
         raise VaultError("not_vault") from None
-    if not isinstance(blob, dict) or blob.get("v") not in (2, 3) or isinstance(blob.get("v"), bool):
+    if not isinstance(blob, dict) or blob.get("v") not in (2, 3, 4) or isinstance(blob.get("v"), bool):
         raise VaultError("incompatible")
-    k = blob.get("kdf")
-    ints = isinstance(k, dict) and all(isinstance(k.get(x), int) and not isinstance(k.get(x), bool) for x in ("t", "m", "p"))
-    if not ints or not (1 <= k["t"] <= 10 and 8 <= k["m"] <= 262144 and 1 <= k["p"] <= 16) \
+
+    def sane(k):
+        ints = isinstance(k, dict) and all(isinstance(k.get(x), int) and not isinstance(k.get(x), bool) for x in ("t", "m", "p"))
+        return ints and 1 <= k["t"] <= 10 and 8 <= k["m"] <= 262144 and 1 <= k["p"] <= 16
+    if not sane(blob.get("kdf")) \
             or not all(isinstance(blob.get(f), str) for f in ("salt", "nonce", "data")):
         raise VaultError("corrupted")
-    if blob["v"] == 3:
+    if blob["v"] == 4 and (not sane(blob.get("rkdf")) or not isinstance(blob.get("rsalt"), str) or len(blob["rsalt"]) > 200):
+        raise VaultError("corrupted")
+    if blob["v"] >= 3:
         rec = blob.get("rec")
         if not isinstance(blob.get("wrap"), str) or len(blob["wrap"]) > 200 or not isinstance(rec, list) \
                 or len(rec) > MAX_CODES or not all(isinstance(r, str) and len(r) <= 200 for r in rec):
             raise VaultError("corrupted")
     return blob
+
+
+# --- Restoring a backup -------------------------------------------------------
+# The backup is opened as a separate copy. Only when someone has really logged in to it does it take the place of the vault.
+def _stage_dir() -> Path:
+    return vault_path().with_name(vault_path().stem + ".restore")
+
+
+def stage_backup(text: str) -> Path:
+    """Puts the text of a backup in a copy of its own and returns its path; raises VaultError if it is not a vault."""
+    check_blob(text)
+    drop_stage()
+    d = _stage_dir()
+    d.mkdir(parents=True)
+    try:
+        os.chmod(d, 0o700)
+    except OSError:
+        pass
+    (d / "vault.json").write_text(text, "utf-8")
+    return d / "vault.json"
+
+
+def drop_stage() -> None:
+    shutil.rmtree(_stage_dir(), ignore_errors=True)
+
+
+def copies_put_aside() -> list[Path]:
+    """The vaults that were replaced by a restore (or by an import, until NSS 2.0)."""
+    p = vault_path()
+    return [f for f in p.parent.iterdir() if f.name.startswith(p.stem + ".before-") and f.suffix == ".bak"] if p.parent.is_dir() else []
 
 
 def _small_png(b64) -> bool:
@@ -223,7 +294,7 @@ def _clean_entries(data: dict) -> dict:
         clean.append(e)
     data["entries"] = clean
     data["recovery"] = [c for c in data.get("recovery", []) if isinstance(c, str)] if isinstance(data.get("recovery"), list) else []
-    # (version 3 keeps the codes outside "data"; Vault drops this list there)
+    # (versions 3 and 4 keep the codes outside "data"; Vault drops this list there)
     data["last_step"] = data.get("last_step") if isinstance(data.get("last_step"), int) else 0
     return data
 
@@ -235,11 +306,12 @@ def _derive(password: str, salt: bytes, kdf: dict) -> bytes:
 class Vault:
     """An open vault: keeps key and data in memory and saves them back encrypted."""
 
-    def __init__(self, path: Path, key: bytes, salt: bytes, kdf: dict, data: dict, v: int = 3, wrap: str = "", rec=None):
+    def __init__(self, path: Path, key: bytes, salt: bytes, kdf: dict, data: dict, v: int = 4, wrap: str = "", rec=None,
+                 rsalt: bytes = b"", rkdf: dict | None = None):
         self.path, self.key, self.salt, self.kdf, self.data = path, key, salt, kdf, data
         self.v, self.wrap, self.rec = v, wrap, list(rec or [])
-        self.legacy_recovery: list[str] = []        # codes of a version 2 vault, usable in this session only
-        self.new_codes: list[str] | None = None     # set when a version 2 vault was converted: show them once
+        self.rsalt, self.rkdf = rsalt, dict(rkdf or RKDF)
+        self.new_codes: list[str] | None = None     # set by upgrade(): show them once
         self.pending_codes: list[str] | None = None
 
     @property
@@ -248,14 +320,14 @@ class Vault:
 
     @property
     def recovery_left(self) -> int:
-        return len(self.rec) if self.v == 3 else len(self.data.get("recovery", []))
+        return len(self.rec) if self.v >= 3 else len(self.data.get("recovery", []))
 
     @classmethod
     def create(cls, path: Path, password: str, secret: str, recovery_codes: list[str]) -> "Vault":
         dek = os.urandom(32)
         vault = cls(Path(path), dek, b"", dict(KDF), {"totp": secret, "last_step": 0, "entries": []})
         vault._wrap_password(password)
-        vault.rec = [_wrap_code(dek, c) for c in recovery_codes]
+        vault._set_codes(recovery_codes)
         vault.save()
         return vault
 
@@ -272,54 +344,48 @@ class Vault:
     def _decrypt(cls, path: Path, blob: dict, key: bytes) -> "Vault":
         try:
             nonce, ct, salt = (base64.b64decode(blob[k], validate=True) for k in ("nonce", "data", "salt"))
-            data = json.loads(AESGCM(key).decrypt(nonce, ct, AAD3 if blob["v"] == 3 else AAD))
+            data = json.loads(AESGCM(key).decrypt(nonce, ct, DATA_AAD[blob["v"]]))
+            rsalt = base64.b64decode(blob["rsalt"], validate=True) if blob["v"] == 4 else b""
         except InvalidTag:
             raise BadCredentials("Invalid credentials.") from None
         except (ValueError, KeyError, TypeError):
             raise VaultError("unreadable") from None
         data = _clean_entries(data)
-        if blob["v"] == 3:
+        if blob["v"] >= 3:
             data.pop("recovery", None)
-            return cls(Path(path), key, salt, blob["kdf"], data, 3, blob["wrap"], blob["rec"])
+            return cls(Path(path), key, salt, blob["kdf"], data, blob["v"], blob["wrap"], blob["rec"], rsalt, blob.get("rkdf"))
         return cls(Path(path), key, salt, blob["kdf"], data, 2)
 
     @classmethod
     def open(cls, path: Path, password: str) -> "Vault":
-        """Opens with the master password. A version 2 vault becomes version 3 here, with 8 new recovery codes in
-        vault.new_codes (to show once; the old codes still work for this session, in legacy_recovery)."""
+        """Opens with the master password. An older vault stays as it is: see upgrade()."""
         path = Path(path)
         blob = cls._read(path)
         try:
-            salt = base64.b64decode(blob["salt"], validate=True)
-        except ValueError:
+            pw_key = _derive(password, base64.b64decode(blob["salt"], validate=True), blob["kdf"])
+        except (ValueError, HashingError):
             raise VaultError("corrupted") from None
         if blob["v"] == 2:
-            old = cls._decrypt(path, blob, _derive(password, salt, blob["kdf"]))
-            data = dict(old.data)
-            legacy = data.pop("recovery", [])
-            codes = new_recovery_codes()
-            dek = os.urandom(32)
-            vault = cls(path, dek, b"", dict(KDF), data)
-            vault._wrap_password(password)
-            vault.rec = [_wrap_code(dek, c) for c in codes]
-            vault.legacy_recovery, vault.new_codes = legacy, codes
-            vault.save()
-            return vault
+            return cls._decrypt(path, blob, pw_key)
         try:
             w = base64.b64decode(blob["wrap"], validate=True)
-            dek = AESGCM(_derive(password, salt, blob["kdf"])).decrypt(w[:12], w[12:], AAD_PW)
+            dek = AESGCM(pw_key).decrypt(w[:12], w[12:], PW_AAD[blob["v"]])
         except (InvalidTag, ValueError):
             raise BadCredentials("Invalid credentials.") from None
         return cls._decrypt(path, blob, dek)
 
     @classmethod
     def open_with_code(cls, path: Path, code: str) -> "Vault":
-        """"I forgot my password": opens a version 3 vault with a recovery code. Nothing changes yet: the app checks the
+        """"I forgot my password": opens the vault with a recovery code (not in version 2). Nothing changes yet: the app checks the
         Authenticator code (or a second recovery code), then calls finish_recovery(new_password)."""
         blob = cls._read(path)
-        if blob["v"] != 3:
+        if blob["v"] < 3:
             raise VaultError("no_recovery")
-        hit = _unwrap_code(blob["rec"], code)
+        try:
+            hit = _unwrap_code4(blob["rec"], code, base64.b64decode(blob["rsalt"], validate=True), blob["rkdf"]) \
+                if blob["v"] == 4 else _unwrap_code(blob["rec"], code)
+        except (ValueError, HashingError):
+            raise VaultError("corrupted") from None
         if not hit:
             raise BadCredentials("Invalid credentials.")
         vault = cls._decrypt(path, blob, hit[0])
@@ -330,16 +396,21 @@ class Vault:
         """True if this is a second, different recovery code ("I lost the password and the Authenticator")."""
         if self.pending_codes is None or norm_code(code) in self.pending_codes:
             return False
-        hit = _unwrap_code(self.rec, code)
+        hit = self._find_code(code)
         if not hit or not hmac.compare_digest(hit[0], self.key):
             return False
         self.pending_codes.append(norm_code(code))
         return True
 
     def finish_recovery(self, new_password: str) -> int:
-        """Sets the new password and uses up the code(s) that opened the vault. Returns how many codes are left."""
+        """Sets the new password and uses up the code(s) that opened the vault. Returns how many codes are left.
+        A version 3 vault becomes version 4 here: its new codes are in new_codes, to show once."""
+        if self.v < 4:
+            self.pending_codes = None
+            self.upgrade(new_password)
+            return len(self.rec)
         for c in self.pending_codes or []:
-            hit = _unwrap_code(self.rec, c)
+            hit = self._find_code(c)
             if hit:
                 self.rec.pop(hit[1])
         self.pending_codes = None
@@ -349,22 +420,48 @@ class Vault:
 
     def _wrap_password(self, password: str) -> None:
         self.salt, self.kdf, iv = os.urandom(16), dict(KDF), os.urandom(12)
-        self.wrap = _b64(iv + AESGCM(_derive(password, self.salt, self.kdf)).encrypt(iv, self.key, AAD_PW))
+        self.wrap = _b64(iv + AESGCM(_derive(password, self.salt, self.kdf)).encrypt(iv, self.key, PW_AAD[self.v]))
+
+    def _set_codes(self, codes: list[str]) -> None:
+        """Replaces all the recovery codes."""
+        if self.v == 3:
+            self.rec = [_wrap_code(self.key, c) for c in codes]
+            return
+        self.rsalt, self.rkdf = os.urandom(16), dict(RKDF)
+        self.rec = [_wrap_code4(self.key, c, self.rsalt, self.rkdf) for c in codes]
+
+    def _find_code(self, code: str):
+        return _unwrap_code4(self.rec, code, self.rsalt, self.rkdf) if self.v == 4 else _unwrap_code(self.rec, code)
+
+    def upgrade(self, password: str) -> list[str]:
+        """Turns a vault of NSS 1.0 or 1.1 into version 4: new vault key, new password wrap, 8 new recovery codes (returned
+        and kept in new_codes, to show once). Call it only after the whole login has succeeded, so the codes are always
+        shown. The vault key changes too: a copy of the old file and an old code cannot open what is saved from now on.
+        The password must be the current one (or, in finish_recovery, the new one)."""
+        codes, data = new_recovery_codes(), dict(self.data)
+        data.pop("recovery", None)
+        nxt = Vault(self.path, os.urandom(32), b"", dict(KDF), data)
+        nxt._wrap_password(password)
+        nxt._set_codes(codes)
+        nxt.save()                                  # if saving fails, this vault is still the old one
+        nxt.save()                                  # again: the .bak copy must not keep the old format either
+        nxt.new_codes = codes
+        self.__dict__.update(nxt.__dict__)
+        return codes
 
     def change_password(self, new_password: str) -> None:
         """Changes the master password; the recovery codes keep working."""
-        if self.v != 3:
+        if self.v < 3:
             raise VaultError("no_recovery")
         self._wrap_password(new_password)
         self.save()
 
     def renew_recovery_codes(self) -> list[str]:
         """8 new recovery codes; the old ones stop working. Returns them, to show once."""
-        if self.v != 3:
+        if self.v < 3:
             raise VaultError("no_recovery")
         codes = new_recovery_codes()
-        self.rec = [_wrap_code(self.key, c) for c in codes]
-        self.legacy_recovery = []
+        self._set_codes(codes)
         self.save()
         return codes
 
@@ -374,8 +471,9 @@ class Vault:
         if self.v == 2:
             return json.dumps({"v": 2, "kdf": self.kdf, "salt": _b64(self.salt), "nonce": _b64(nonce),
                                "data": _b64(AESGCM(self.key).encrypt(nonce, plain, AAD))})
-        return json.dumps({"v": 3, "kdf": self.kdf, "salt": _b64(self.salt), "wrap": self.wrap, "rec": self.rec,
-                           "nonce": _b64(nonce), "data": _b64(AESGCM(self.key).encrypt(nonce, plain, AAD3))})
+        codes = {"rkdf": self.rkdf, "rsalt": _b64(self.rsalt)} if self.v == 4 else {}
+        return json.dumps({"v": self.v, "kdf": self.kdf, "salt": _b64(self.salt), "wrap": self.wrap, **codes, "rec": self.rec,
+                           "nonce": _b64(nonce), "data": _b64(AESGCM(self.key).encrypt(nonce, plain, DATA_AAD[self.v]))})
 
     def save(self) -> None:
         text = self.to_text()
@@ -395,6 +493,15 @@ class Vault:
             shutil.copy2(self.path, self.path.with_suffix(".bak"))
         os.replace(tmp, self.path)                          # atomic write
 
+    def put_in_place(self) -> None:
+        """A backup opened from stage_backup() becomes the vault. The vault it replaces is kept, with date and time in its name."""
+        target = vault_path()
+        if target.exists():
+            shutil.copy2(target, target.with_name(f"{target.stem}.before-restore-{time.strftime('%Y%m%d-%H%M%S')}.bak"))
+        os.replace(self.path, target)
+        self.path = target
+        drop_stage()
+
     def check_totp(self, code: str) -> bool:
         """Accepts the code (with ±30 s tolerance) only once."""
         code = code.strip().replace(" ", "")
@@ -411,13 +518,14 @@ class Vault:
 
     def use_recovery(self, code: str) -> int | None:
         """Consumes a recovery code ("I lost my Authenticator"). Returns how many are left, or None if invalid."""
-        if self.v == 3:
-            hit = _unwrap_code(self.rec, code)
-            if hit and hmac.compare_digest(hit[0], self.key):
-                self.rec.pop(hit[1])
-                self.save()
-                return len(self.rec)
-        stored_list = self.legacy_recovery if self.v == 3 else self.data["recovery"]
+        if self.v >= 3:
+            hit = self._find_code(code)
+            if not hit or not hmac.compare_digest(hit[0], self.key):
+                return None
+            self.rec.pop(hit[1])
+            self.save()
+            return len(self.rec)
+        stored_list = self.data["recovery"]
         h = _hash_code(code)
         for stored in stored_list:
             if hmac.compare_digest(stored, h):
@@ -428,8 +536,8 @@ class Vault:
 
     def reset_mfa(self, secret: str, recovery_codes: list[str]) -> None:
         self.data.update(totp=secret, last_step=0)
-        if self.v == 3:
-            self.rec, self.legacy_recovery = [_wrap_code(self.key, c) for c in recovery_codes], []
+        if self.v >= 3:
+            self._set_codes(recovery_codes)
         else:
             self.data["recovery"] = [_hash_code(c) for c in recovery_codes]
         self.save()

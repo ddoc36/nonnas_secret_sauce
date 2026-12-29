@@ -3,7 +3,8 @@
 They attack the real code: tampered and hostile vault files, image bombs, weak master passwords, file permissions."""
 import base64, json, os, pathlib, stat, struct, sys, tempfile, time, zlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent))
-os.environ["HOME"] = tempfile.mkdtemp(); os.environ.pop("NSS_VAULT_FILE", None)
+os.environ["HOME"] = os.environ["APPDATA"] = tempfile.mkdtemp()      # APPDATA too: on Windows the real vault lives there
+os.environ.pop("NSS_VAULT_FILE", None); os.environ.pop("DNM_VAULT_FILE", None)
 import vault as vt
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
@@ -42,6 +43,9 @@ assert opens({**good, "wrap": flip(good["wrap"])}) == "bad"                 # 1.
 assert opens({**good, "rec": "x"}) == "err:corrupted" and opens({**good, "rec": ["A" * 300]}) == "err:corrupted"
 assert opens({**good, "rec": good["rec"] * 3}) == "err:corrupted"                # at most 16 recovery slots
 assert opens({**good, "v": True}) == "err:incompatible"
+for rkdf in ({"t": 2, "m": 67108864, "p": 1}, {"t": 1000, "m": 19456, "p": 1}, None):
+    assert opens({**good, "rkdf": rkdf}) == "err:corrupted"                 # 1.2: Argon2 settings of the recovery codes
+assert opens({**good, "v": 3}) == "bad"                                     # version 4 cannot be passed off as version 3
 assert opens(good) == "opened"
 print("tampering: OK")
 
@@ -61,7 +65,7 @@ data = {"totp": "JBSWY3DPEHPK3PXP", "last_step": "x", "recovery": "no",
                     {"site": "Bomb", "user": "u", "pass": "p", "logo": bomb}, {"site": "Ok", "user": "u", "pass": "p", "logo": small}]}
 nonce = os.urandom(12)
 P.write_text(json.dumps({**good, "nonce": base64.b64encode(nonce).decode(),
-                         "data": base64.b64encode(AESGCM(key).encrypt(nonce, json.dumps(data).encode(), vt.AAD3)).decode()}))
+                         "data": base64.b64encode(AESGCM(key).encrypt(nonce, json.dumps(data).encode(), vt.AAD4)).decode()}))
 h = vt.Vault.open(P, PW)
 assert [e["site"] for e in h.entries] == ["", "Bomb", "Ok"] and all(isinstance(e["pass"], str) for e in h.entries)
 assert h.entries[1]["logo"] is None and h.entries[2]["logo"] == small and "url" not in h.entries[0]

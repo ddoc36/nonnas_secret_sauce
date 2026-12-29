@@ -1,0 +1,110 @@
+{
+ "description": {
+  "message": "Fills in your logins from the NSS desktop app. Offline: it talks only to NSS on this computer."
+ },
+ "only_https": {
+  "message": "NSS works only on https pages. Open the website's login page."
+ },
+ "locked": {
+  "message": "NSS is locked. Unlock it, then come back here."
+ },
+ "locked_short": {
+  "message": "NSS is locked"
+ },
+ "unlock": {
+  "message": "Unlock"
+ },
+ "open_nss": {
+  "message": "Open NSS"
+ },
+ "retry": {
+  "message": "Try again"
+ },
+ "hide": {
+  "message": "Hide on this page"
+ },
+ "no_host": {
+  "message": "The browser cannot reach NSS. In NSS open Settings > Browser extension and turn it on, then try again."
+ },
+ "not_running": {
+  "message": "NSS is not open. Open it and unlock it, then try again."
+ },
+ "busy": {
+  "message": "NSS did not answer. Close any small NSS window that is waiting for you, then try again."
+ },
+ "save_failed": {
+  "message": "NSS could not save the connection."
+ },
+ "not_found": {
+  "message": "That account has changed. Try again."
+ },
+ "unexpected": {
+  "message": "Something went wrong. Try again."
+ },
+ "connect_title": {
+  "message": "Connect this browser"
+ },
+ "connect_text": {
+  "message": "In NSS open Settings > Browser extension and type here the code you see. You do it only once."
+ },
+ "code": {
+  "message": "6-digit code"
+ },
+ "connect": {
+  "message": "Connect"
+ },
+ "wrong_code": {
+  "message": "Wrong code."
+ },
+ "no_code": {
+  "message": "The code has expired. Ask NSS for a new one."
+ },
+ "none": {
+  "message": "No account for $1"
+ },
+ "none_hint": {
+  "message": "Add it to NSS, or link one you already have. Next time NSS suggests it by itself."
+ },
+ "add": {
+  "message": "Add an account for this website"
+ },
+ "no_fields": {
+  "message": "No login boxes on this page."
+ },
+ "moved": {
+  "message": "The page changed: nothing was filled in."
+ },
+ "blocked_page": {
+  "message": "The browser does not allow filling this page."
+ },
+ "save_title": {
+  "message": "Save this login?"
+ },
+ "save_question": {
+  "message": "NSS will suggest it next time on $1."
+ },
+ "update_title": {
+  "message": "Update the password?"
+ },
+ "update_question": {
+  "message": "In NSS the password for $1 is different."
+ },
+ "no_user": {
+  "message": "No user name"
+ },
+ "save": {
+  "message": "Save"
+ },
+ "dont_save": {
+  "message": "Don't save"
+ },
+ "saved": {
+  "message": "Saved in NSS"
+ },
+ "save_locked": {
+  "message": "Unlock NSS, then press Save again."
+ },
+ "again": {
+  "message": "Click again. If nothing happens, this page is covering NSS: use the NSS button at the top of the browser."
+ }
+}

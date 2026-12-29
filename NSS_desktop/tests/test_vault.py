@@ -10,7 +10,7 @@ assert pyotp.TOTP("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ").at(59) == "287082"
 d = Path(tempfile.mkdtemp()); p = d / "sub" / "vault.json"
 PWD = "una-master-password-lunga"
 secret = vt.new_secret(); codes = vt.new_recovery_codes()
-assert len(codes) == 8 and len(set(codes)) == 8 and all(len(c) == 19 and c[4] == c[9] == c[14] == "-" for c in codes)
+assert len(codes) == 8 and len(set(codes)) == 8 and all(len(c) == 34 and c[4::5] == "------" for c in codes)
 
 v = vt.Vault.create(p, PWD, secret, codes)
 v.entries.append({"site": "ExampleSITE", "user": "mario@example.com", "pass": "Segr3to!", "logo": None})
@@ -18,7 +18,7 @@ v.save()
 raw = p.read_text()
 for needle in ("ExampleSITE", "mario@example.com", "Segr3to!", secret, codes[0]):
     assert needle not in raw, needle                      # niente in chiaro sul disco
-assert set(json.loads(raw)) == {"v", "kdf", "salt", "wrap", "rec", "nonce", "data"} and json.loads(raw)["v"] == 3 and len(json.loads(raw)["rec"]) == 8
+assert set(json.loads(raw)) == {"v", "kdf", "salt", "wrap", "rkdf", "rsalt", "rec", "nonce", "data"} and json.loads(raw)["v"] == 4 and len(json.loads(raw)["rec"]) == 8
 
 # riapertura + password errata
 v2 = vt.Vault.open(p, PWD)

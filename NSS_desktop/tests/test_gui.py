@@ -26,7 +26,7 @@ def pump(app, n=15):
     for _ in range(n): app.update(); time.sleep(0.02)
 def entry(app, ph): return next(w for w in walk(app) if isinstance(w, ctk.CTkEntry) and w.cget("placeholder_text") == ph)
 def codebox(app): return next(w for w in walk(app) if isinstance(w, main.CodeBoxes))
-def btn(app, text): return next(w for w in walk(app) if isinstance(w, ctk.CTkButton) and w.cget("text") == text)
+def btn(app, text): return next(w for w in walk(app) if isinstance(w, ctk.CTkButton) and w.cget("text").lower() == text.lower())
 def shot(app, name):
     pump(app); app.update_idletasks()
     ImageGrab.grab(xdisplay=os.environ.get("DISPLAY")).save(SHOTS / f"{name}.png")
@@ -35,10 +35,10 @@ PWD = "password-di-prova-123"
 
 # ---------- primo avvio ----------
 app = main.App(); app.geometry("1100x700+0+0"); pump(app); shot(app, "1_setup")
-pw_box = entry(app, "Master Password"); assert pw_box.state["hidden"] and pw_box.eye.cget("text") == "SHOW"
-pw_box.eye.invoke(); assert not pw_box.state["hidden"] and pw_box.eye.cget("text") == "HIDE"        # show / hide switch
+pw_box = entry(app, "Master Password"); assert pw_box.state["hidden"] and pw_box.eye.cget("text") == "Show"
+pw_box.eye.invoke(); assert not pw_box.state["hidden"] and pw_box.eye.cget("text") == "Hide"        # show / hide switch
 pw_box.eye.invoke(); assert pw_box.state["hidden"]
-assert app.theme == "dark" and any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Nonna's Secret Sauce" for w in walk(app))
+assert app.theme == "nero" and any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Nonna's Secret Sauce" for w in walk(app))
 entry(app, "Master Password").insert(0, PWD)
 entry(app, "Repeat Master Password").insert(0, "diversa-diversa")
 btn(app, "CONTINUE").invoke(); assert msgs.pop()[0] == "showwarning"          # don't match
@@ -134,9 +134,9 @@ app.destroy()
 app = main.App(); app.geometry("1100x700+0+0"); pump(app); shot(app, "6_login")
 assert codebox(app)
 def attempt(pwd, code, recovery=False):
-    pe = entry(app, "Master Password"); pe.delete(0, "end"); pe.insert(0, pwd)
-    ce = entry(app, "Recovery code") if recovery else codebox(app); ce.delete(0, "end"); ce.insert(0, code)
-    app.locked_until = 0; btn(app, "ACCEDI" if i18n.get_lang() == "it" else "LOG IN").invoke()
+    pe, ce = (app.hp_ent, app.hc_ent) if recovery else (entry(app, "Master Password"), codebox(app))
+    pe.delete(0, "end"); pe.insert(0, pwd); ce.delete(0, "end"); ce.insert(0, code)
+    app.locked_until = 0; btn(app, "CONTINUE" if recovery else "ACCEDI" if i18n.get_lang() == "it" else "LOG IN").invoke()
     assert app._busy and any(isinstance(w, main.CookingScreen) for w in app.winfo_children())   # the pot is on screen
     end = time.time() + 20
     while app._busy and time.time() < end: app.update(); time.sleep(0.02)
@@ -150,7 +150,7 @@ attempt(PWD, good); assert app.vault is not None and len(app.vault.entries) == 2
 app.destroy()
 app = main.App(); app.geometry("1100x700+0+0"); pump(app)
 attempt(PWD, good); assert msgs.pop()[2] == "Invalid credentials" and app.vault is None      # replay dello stesso codice
-btn(app, "I lost my Authenticator").invoke(); pump(app); shot(app, "8_recupero")
+btn(app, "Help").invoke(); app.show_lost_auth(); pump(app); shot(app, "8_recupero")
 attempt(PWD, codes[0].lower(), recovery=True); assert app.vault is not None and "left: 7" in msgs.pop()[2]
 print("login/replay/recupero OK")
 
@@ -159,10 +159,16 @@ print("login/replay/recupero OK")
 def clip():
     try: return app.clipboard_get()
     except Exception: return ""
-app.clipboard_clear(); app.to_clipboard("segreto-nel-clipboard"); assert clip() == "segreto-nel-clipboard"
+app.to_clipboard("segreto-nel-clipboard"); pump(app); assert clip() == "segreto-nel-clipboard"
 app.lock(); pump(app); assert app.vault is None and codebox(app) and clip() == ""   # chiude il vault e svuota gli appunti
 attempt(PWD, pyotp.TOTP(secret).at(time.time() + 30)); assert app.vault is not None                 # si rientra con un nuovo codice
-assert list(main.AUTOLOCK) == ["1", "5", "10", "15", "30"]                                             # 30 minutes at most
+assert list(main.AUTOLOCK) == ["1", "5", "10", "15", "30", "off"]
+asked = []; real_ask = main.messagebox.askyesno                                                       # "off" only after a warning
+main.messagebox.askyesno = lambda *a, **k: asked.append(a) or False
+app.change_autolock("off"); assert app.autolock != "off" and "less safe" in asked[0][1]
+main.messagebox.askyesno = lambda *a, **k: True
+app.change_autolock("off"); app.last_activity = 0; app._check_idle(); assert app.vault and app._rise is None and main.settings.get("autolock") == "off"
+app.change_autolock("5"); app.last_activity = time.time(); main.messagebox.askyesno = real_ask
 app.autolock = "5"; app.last_activity = time.time() - 280; app._check_idle(); assert app.vault is not None and app._rise is None
 # last 10 seconds: the sauce rises; a movement makes it drain and the vault stays open
 app.last_activity = time.time() - 295; app._check_idle(); pump(app, 40); assert app._rise is not None and app.vault is not None
@@ -175,7 +181,7 @@ attempt(PWD, pyotp.TOTP(secret).at(time.time() + 60)) if False else None
 app.last_activity = time.time() - 301; app._check_idle(); pump(app); assert app.vault is None and codebox(app)
 app.autolock = "30"; app.last_activity = time.time(); app._check_idle()
 print("blocco OK")
-btn(app, "I lost my Authenticator").invoke(); attempt(PWD, codes[1].lower(), recovery=True); assert app.vault is not None and "left: 6" in msgs.pop()[2]
+app.show_lost_auth(); attempt(PWD, codes[1].lower(), recovery=True); assert app.vault is not None and "left: 6" in msgs.pop()[2]
 app.toggle_menu(); pump(app); assert app._menu is not None
 rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
 rows["Authenticator"].command(); pump(app); assert app._menu is None      # choosing Authenticator closes the panel
@@ -210,10 +216,10 @@ used |= {"theme_" + m for m in main.THEMES} | {"al_" + k for k in main.AUTOLOCK}
 assert used <= set(i18n.STRINGS["en"]), used - set(i18n.STRINGS["en"])
 for lang in ("en", "it"):                                     # every placeholder formats in both languages
     for k, v in i18n.STRINGS[lang].items():
-        v.format(n=1, s=1, e="x", f="x", w="x")
+        v.format(n=1, s=1, e="x", f="x", w="x", b="x", d="x", x="x")
 assert i18n.get_lang() == "en"
 app.change_language("Italiano"); pump(app)
-assert i18n.get_lang() == "it" and btn(app, "ACCEDI") and btn(app, "Ho perso l'Authenticator") and settings.get("lang") == "it"; shot(app, "10_login_it")
+assert i18n.get_lang() == "it" and btn(app, "ACCEDI") and btn(app, "Aiuto") and settings.get("lang") == "it"; shot(app, "10_login_it")
 app.destroy()
 app = main.App(); app.geometry("1100x700+0+0"); pump(app)                                      # NSS_LANG=en ma la scelta salvata vince
 assert i18n.get_lang() == "it" and btn(app, "ACCEDI")
@@ -221,20 +227,25 @@ attempt(PWD, pyotp.TOTP(new_secret).at(time.time() + 30)); assert app.vault is n
 assert btn(app, "+ AGGIUNGI ACCOUNT") and not any(isinstance(w, ctk.CTkButton) and w.cget("text") == "BLOCCA" for w in walk(app))
 pump(app); shot(app, "11_main_it")
 app.copy("x", "toast_pw"); assert any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Password copiata" for w in walk(app._toast))
-app.change_theme("Scuro"); assert app.theme == "dark" and settings.get("theme") == "dark"
+assert len(main.THEMES) == 11 and [main.themes.normalize(x) for x in ("dark", "system", None, 5, "light", "amalfi")] == ["nero"] * 4 + ["pomodoro", "amalfi"]
+for name in main.THEMES[::-1]:                                # every theme redraws the screen in its own colors; black, the base one, last
+    app.change_theme(name); pump(app, 2); c = main.themes.THEMES[name]
+    assert app.theme == settings.get("theme") == name and app.cget("fg_color")[0] == c["bg"] and app.search.cget("fg_color")[0] == c["card"]
+    assert all(abs(a - int(c["lid"][i:i + 2], 16)) < 12 for a, i in zip(main.jar_image("GitHub").getpixel((60, 7)), (1, 3, 5)))      # the lid
+    assert ctk.get_appearance_mode() == ("Dark" if c["dark"] else "Light")
 app.change_autolock("15"); assert settings.get("autolock") == "15"
 app.change_language("English"); pump(app); assert i18n.get_lang() == "en" and btn(app, "+ ADD ACCOUNT")
 app.toggle_menu(); pump(app, 40); shot(app, "11b_settings")
 labels = [w.cget("text") for w in walk(app._menu) if isinstance(w, ctk.CTkLabel)]
 assert "Settings" in labels and all(x in labels for x in ("Security", "Appearance", "Your data"))     # Android-style sections
-assert "Dark" in labels and "After 15 minutes" in labels                                               # current values
+assert "Black" in labels and "After 15 minutes" in labels                                               # current values
 rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
 assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Theme", "Export vault", "Import vault"}
 assert all(main.settings_icon(n) is not None for n in ("autolock", "authenticator", "language", "theme", "export", "import"))
 app._no_wait = True
 rows["Auto-lock"].command(); pump(app)
 radios = [w for w in walk(app._chooser) if isinstance(w, ctk.CTkRadioButton)]
-assert [r.cget("text") for r in radios] == ["After 1 minute", "After 5 minutes", "After 10 minutes", "After 15 minutes", "After 30 minutes"]
+assert [r.cget("text") for r in radios] == ["After 1 minute", "After 5 minutes", "After 10 minutes", "After 15 minutes", "After 30 minutes", "Off: NSS stays open"]
 shot(app._chooser, "11c_autolock_choices") if False else None
 radios[1].invoke(); pump(app); assert app.autolock == "5" and settings.get("autolock") == "5"
 app.close_menu(); app.toggle_menu(); pump(app, 30)

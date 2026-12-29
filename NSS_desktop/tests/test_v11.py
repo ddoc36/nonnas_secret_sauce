@@ -20,7 +20,7 @@ def walk(w):
         yield c; yield from walk(c)
 def pump(app, n=12):
     for _ in range(n): app.update(); time.sleep(0.02)
-def btn(w, text): return next(x for x in walk(w) if isinstance(x, ctk.CTkButton) and x.cget("text") == text)
+def btn(w, text): return next(x for x in walk(w) if isinstance(x, ctk.CTkButton) and x.cget("text").lower() == text.lower())
 def tops(app): return [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel) and w.winfo_exists()]
 def ok(c, m):
     assert c, m
@@ -33,7 +33,7 @@ app = main.App(); app.geometry("1100x760+0+0"); pump(app, 20)
 totp = pyotp.TOTP(secret)
 
 # ---------- 1. forgot: recovery code + Authenticator
-btn(app, "I forgot my password").invoke(); pump(app)
+app.show_forgot(); pump(app)
 app.r1_ent.insert(0, "AAAA-BBBB-CCCC-DDDD"); app.f_code.insert(0, totp.now()); app.forgot_go(); pump(app)
 ok(msgs.pop()[2] == "Invalid credentials", "a wrong code is refused")
 app.locked_until = 0
@@ -134,8 +134,8 @@ end = time.time() + 20
 while app._busy and time.time() < end: app.update(); time.sleep(0.02)
 pump(app); time.sleep(0.2); pump(app)
 cw = app._codes_win; mig = next(x for x in walk(cw) if isinstance(x, ctk.CTkTextbox)).get("1.0", "end").split()
-ok(len(mig) == 8 and cw.title() == "NEW RECOVERY CODES", "migration shows 8 new codes")
-ok(json.loads(vt.vault_path().read_text())["v"] == 3 and app.vault.entries[0]["site"] == "Mail", "converted, accounts kept")
+ok(len(mig) == 8 and cw.title() == "New recovery codes", "migration shows 8 new codes")
+ok(json.loads(vt.vault_path().read_text())["v"] == 4 and app.vault.entries[0]["site"] == "Mail", "converted, accounts kept")
 next(x for x in walk(cw) if isinstance(x, ctk.CTkCheckBox)).toggle(); btn(cw, "DONE").invoke(); pump(app)
 app.lock(); pump(app)
 app.show_forgot(); pump(app)

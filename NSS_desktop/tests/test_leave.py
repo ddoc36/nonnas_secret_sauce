@@ -24,7 +24,7 @@ def login():
     app.p_ent.delete(0, "end"); app.p_ent.insert(0, PWD)
     app.c_ent.insert(0, pyotp.TOTP(secret).at(time.time() + 30 * used[0])); used[0] += 1
     app.locked_until = 0
-    next(w for w in walk(app) if isinstance(w, ctk.CTkButton) and w.cget("text") == "LOG IN").invoke()
+    next(w for w in walk(app) if isinstance(w, ctk.CTkButton) and w.cget("text") == "Log in").invoke()
     end = time.time() + 20
     while app._busy and time.time() < end: app.update(); time.sleep(0.02)
     wait(app, 0.3); assert app.vault is not None

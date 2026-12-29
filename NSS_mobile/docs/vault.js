@@ -2,22 +2,31 @@
  *
  * Uses the same format as vault.py, so the same vault.json opens on both the PC and the phone.
  *
- * Version 3 (NSS 1.1):
- *   {"v": 3, "kdf": {t, m, p}, "salt": b64, "wrap": b64, "rec": [b64, ...], "nonce": b64, "data": b64}
+ * Version 4 (NSS 1.2), built only from primitives that known quantum computer attacks do not break:
+ *   {"v": 4, "kdf": {t, m, p}, "salt": b64, "wrap": b64, "rkdf": {t, m, p}, "rsalt": b64, "rec": [b64, ...],
+ *    "nonce": b64, "data": b64}
  *   - "data" = AES-256-GCM(JSON with entries and TOTP secret) with a random 32-byte vault key (the DEK).
  *   - "wrap" = nonce(12) + AES-GCM(the DEK) with a key from Argon2id(master password, salt).
- *   - "rec"  = one item per recovery code: salt(16) + nonce(12) + AES-GCM(the DEK) with
- *              SHA-256("nss-v3-recovery" + salt + code). A code has 16 random characters (about 79 bits), so a
- *              fast hash is enough; each code can open the vault on its own, so it is as precious as the password.
+ *   - "rec"  = one item per recovery code: nonce(12) + AES-GCM(the DEK) with a key from Argon2id(code, rsalt).
+ *              A code has 28 random characters (about 138 bits): even a quantum search (Grover), which halves the
+ *              bits, leaves about 2^69 Argon2id runs. The salt is shared, so trying a code costs one Argon2id run.
  *   Changing the password only rewraps the DEK; a recovery code can set a new password.
+ * Version 3 (NSS 1.1): "rec" = salt(16) + nonce(12) + AES-GCM(the DEK) with SHA-256("nss-v3-recovery" + salt + code),
+ *   and codes of 16 characters (about 79 bits).
  * Version 2 (NSS 1.0): {"v": 2, "kdf", "salt", "nonce", "data"}, the data key came straight from the password.
- *   It still opens; logging in with the password turns it into version 3 with new recovery codes.
+ * Versions 2 and 3 still open. upgrade(password), called after a complete login, turns them into version 4 with a new
+ * vault key and new recovery codes.
  * Requires hashwasm.argon2id (vendor/argon2.umd.min.js) already loaded as a global.
  */
 export const MIN_PASSWORD = 10;
 export const ISSUER = "NSS";
 const KDF = { t: 3, m: 65536, p: 4 };               // Argon2id: 3 passes, 64 MiB, 4 lanes
 const AAD = new TextEncoder().encode("dnm-vault-v2");           // version 2 data
+const RKDF = { t: 2, m: 19456, p: 1 };              // Argon2id for the recovery codes: 2 passes, 19 MiB
+const CODE_LENGTH = 28;
+const AAD4 = new TextEncoder().encode("nss-vault-v4");          // version 4 data
+const AAD_PW4 = new TextEncoder().encode("nss-v4-wrap-pw");
+const AAD_RC4 = new TextEncoder().encode("nss-v4-wrap-rc");
 const AAD3 = new TextEncoder().encode("nss-vault-v3");          // version 3 data
 const AAD_PW = new TextEncoder().encode("nss-v3-wrap-pw");
 const AAD_RC = new TextEncoder().encode("nss-v3-wrap-rc");
@@ -120,13 +129,13 @@ export async function verifyCode(secret, code) {     // plain check (initial con
   return false;
 }
 
-/** Recovery codes: 16 characters in four groups, e.g. K7QM-2XRA-9PDT-W4HN. */
+/** Recovery codes: 28 characters in seven groups, e.g. K7QM-2XRA-9PDT-W4HN-C6TB-Y3FE-M8JS. */
 export function newRecoveryCodes(n = 8) {
   const limit = 248;                                 // 31 * 8: discard bytes that would introduce bias
   const one = () => {
     let raw = "";
-    while (raw.length < 16) {
-      for (const b of randBytes(24)) if (b < limit && raw.length < 16) raw += RECOVERY_ALPHABET[b % 31];
+    while (raw.length < CODE_LENGTH) {
+      for (const b of randBytes(40)) if (b < limit && raw.length < CODE_LENGTH) raw += RECOVERY_ALPHABET[b % 31];
     }
     return raw.match(/.{4}/g).join("-");
   };
@@ -188,6 +197,10 @@ async function gcm(key, iv, data, aad) { return new Uint8Array(await subtle().en
 async function ungcm(key, iv, data, aad) { return new Uint8Array(await subtle().decrypt({ name: "AES-GCM", iv, additionalData: aad }, key, data)); }
 const cat = (...parts) => { const o = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0; for (const p of parts) { o.set(p, i); i += p.length; } return o; };
 
+const dataAad = (v) => (v === 4 ? AAD4 : v === 3 ? AAD3 : AAD);
+const pwAad = (v) => (v === 4 ? AAD_PW4 : AAD_PW);
+
+// version 3 (NSS 1.1) recovery items
 async function codeKey(salt, code) {
   const h = new Uint8Array(await subtle().digest("SHA-256", cat(te.encode("nss-v3-recovery"), salt, te.encode(normCode(code)))));
   return importRaw(h);
@@ -207,9 +220,26 @@ async function unwrapWithCode(rec, code) {
   return null;
 }
 
+// version 4 recovery items
+const slowCodeKey = (code, rsalt, rkdf) => deriveKey(normCode(code) || "-", rsalt, rkdf);      // hash-wasm refuses an empty password
+async function wrapWithCode4(dek, code, rsalt, rkdf) {
+  const iv = randBytes(12);
+  return toB64(cat(iv, await gcm(await slowCodeKey(code, rsalt, rkdf), iv, dek, AAD_RC4)));
+}
+async function unwrapWithCode4(rec, code, rsalt, rkdf) {
+  const key = await slowCodeKey(code, rsalt, rkdf);
+  for (let i = 0; i < rec.length; i++) {
+    let b;
+    try { b = fromB64(rec[i]); } catch { continue; }
+    if (b.length !== 12 + 48) continue;
+    try { return [await ungcm(key, b.subarray(0, 12), b.subarray(12), AAD_RC4), i]; } catch { /* not this one */ }
+  }
+  return null;
+}
+
 /**
  * The 32-byte key that opens this vault.json (for fingerprint unlock on Android: the app keeps it encrypted by a key in
- * the phone's secure hardware). Version 3: the vault key (DEK); version 2: the key from the password.
+ * the phone's secure hardware). Versions 3 and 4: the vault key (DEK); version 2: the key from the password.
  * Throws BadCredentials if the password is wrong.
  */
 export async function vaultKeyFor(text, password) {
@@ -218,7 +248,7 @@ export async function vaultKeyFor(text, password) {
   if (blob.v === 2) raw = await deriveRaw(password, fromB64(blob.salt), blob.kdf);
   else {
     const w = fromB64(blob.wrap);
-    try { raw = await ungcm(await deriveKey(password, fromB64(blob.salt), blob.kdf), w.subarray(0, 12), w.subarray(12), AAD_PW); }
+    try { raw = await ungcm(await deriveKey(password, fromB64(blob.salt), blob.kdf), w.subarray(0, 12), w.subarray(12), pwAad(blob.v)); }
     catch { throw new BadCredentials("Invalid credentials."); }
   }
   await Vault.openWithKey(text, raw, async () => {});     // proves the key is right before anyone stores it
@@ -229,14 +259,14 @@ export async function vaultKeyFor(text, password) {
 export function parseBlob(text) {
   let blob;
   try { blob = JSON.parse(text); } catch { throw new VaultError("not_vault"); }
-  if (!blob || (blob.v !== 2 && blob.v !== 3)) throw new VaultError("wrong_version");
-  const k = blob.kdf;
-  const ok = k && Number.isInteger(k.t) && Number.isInteger(k.m) && Number.isInteger(k.p)
+  if (!blob || ![2, 3, 4].includes(blob.v)) throw new VaultError("wrong_version");
+  const sane = (k) => k && Number.isInteger(k.t) && Number.isInteger(k.m) && Number.isInteger(k.p)
     && k.t >= 1 && k.t <= 10 && k.m >= 8 && k.m <= 262144 && k.p >= 1 && k.p <= 16;   // rejects absurd parameters (max 256 MiB)
-  if (!ok || ["salt", "nonce", "data"].some((f) => typeof blob[f] !== "string")) {
+  if (!sane(blob.kdf) || ["salt", "nonce", "data"].some((f) => typeof blob[f] !== "string")) {
     throw new VaultError("corrupted");
   }
-  if (blob.v === 3 && (typeof blob.wrap !== "string" || blob.wrap.length > 200 || !Array.isArray(blob.rec)
+  if (blob.v === 4 && (!sane(blob.rkdf) || typeof blob.rsalt !== "string" || blob.rsalt.length > 200)) throw new VaultError("corrupted");
+  if (blob.v >= 3 && (typeof blob.wrap !== "string" || blob.wrap.length > 200 || !Array.isArray(blob.rec)
       || blob.rec.length > MAX_CODES || blob.rec.some((r) => typeof r !== "string" || r.length > 200))) {
     throw new VaultError("corrupted");
   }
@@ -268,46 +298,33 @@ function cleanEntries(list) {
 }
 
 export class Vault {
-  constructor(fields) { Object.assign(this, { rec: [], legacyRecovery: [], newCodes: null }, fields); }
+  constructor(fields) { Object.assign(this, { rec: [], newCodes: null }, fields); }
 
   get entries() { return this.data.entries; }
   /** How many recovery codes still work. */
-  get recoveryLeft() { return this.v === 3 ? this.rec.length : this.data.recovery?.length ?? 0; }
+  get recoveryLeft() { return this.v >= 3 ? this.rec.length : this.data.recovery?.length ?? 0; }
 
   /** save(text) is called on every save with the encrypted vault.json. Returns the vault; codes go in recoveryCodes. */
   static async create(password, secret, recoveryCodes, save) {
     const dekRaw = randBytes(32);
-    const vault = new Vault({ v: 3, dekRaw, key: await importRaw(dekRaw), kdf: { ...KDF }, data: { totp: secret, last_step: 0, entries: [] }, _save: save });
+    const vault = new Vault({ v: 4, dekRaw, key: await importRaw(dekRaw), kdf: { ...KDF }, data: { totp: secret, last_step: 0, entries: [] }, _save: save });
     await vault._wrapPassword(password);
-    vault.rec = await Promise.all(recoveryCodes.map((c) => wrapWithCode(dekRaw, c)));
+    await vault._setCodes(recoveryCodes);
     await vault.save();
     return vault;
   }
 
-  /**
-   * Opens with the master password. A version 2 vault becomes version 3 here and gets 8 new recovery codes, which the
-   * app must show once: they are in vault.newCodes (the old codes still work for this session only, in legacyRecovery).
-   */
+  /** Opens with the master password. An older vault stays as it is: see upgrade(). */
   static async open(text, password, save) {
     const blob = parseBlob(text);
     let salt;
     try { salt = fromB64(blob.salt); } catch { throw new VaultError("corrupted"); }
-    if (blob.v === 2) {
-      const old = await Vault._decrypt(blob, await deriveKey(password, salt, blob.kdf), save, null);
-      const codes = newRecoveryCodes();
-      const dekRaw = randBytes(32);
-      const { recovery, ...data } = old.data;
-      const vault = new Vault({ v: 3, dekRaw, key: await importRaw(dekRaw), kdf: { ...KDF }, data, _save: save, legacyRecovery: recovery ?? [] });
-      await vault._wrapPassword(password);
-      vault.rec = await Promise.all(codes.map((c) => wrapWithCode(dekRaw, c)));
-      vault.newCodes = codes;
-      await vault.save();
-      return vault;
-    }
+    const pwKey = await deriveKey(password, salt, blob.kdf);
+    if (blob.v === 2) return Vault._decrypt(blob, pwKey, save, null);
     let dekRaw;
     try {
       const w = fromB64(blob.wrap);
-      dekRaw = await ungcm(await deriveKey(password, salt, blob.kdf), w.subarray(0, 12), w.subarray(12), AAD_PW);
+      dekRaw = await ungcm(pwKey, w.subarray(0, 12), w.subarray(12), pwAad(blob.v));
     } catch { throw new BadCredentials("Invalid credentials."); }
     return Vault._decrypt(blob, await importRaw(dekRaw), save, dekRaw);
   }
@@ -316,17 +333,19 @@ export class Vault {
   static async openWithKey(text, raw, save) {
     const blob = parseBlob(text);
     if (!(raw instanceof Uint8Array) || raw.length !== 32) throw new BadCredentials("Invalid credentials.");
-    return Vault._decrypt(blob, await importRaw(raw), save, blob.v === 3 ? raw : null);
+    return Vault._decrypt(blob, await importRaw(raw), save, blob.v >= 3 ? raw : null);
   }
 
   /**
-   * "I forgot my password": opens a version 3 vault with a recovery code. Nothing is changed yet: the app then checks
+   * "I forgot my password": opens the vault with a recovery code (not in version 2). Nothing is changed yet: the app then checks
    * the Authenticator code (or a second recovery code) and calls finishRecovery(newPassword).
    */
   static async openWithCode(text, code, save) {
     const blob = parseBlob(text);
-    if (blob.v !== 3) throw new VaultError("no_recovery");
-    const hit = await unwrapWithCode(blob.rec, code);
+    if (blob.v < 3) throw new VaultError("no_recovery");
+    let hit;
+    try { hit = blob.v === 4 ? await unwrapWithCode4(blob.rec, code, fromB64(blob.rsalt), blob.rkdf) : await unwrapWithCode(blob.rec, code); }
+    catch { throw new VaultError("corrupted"); }
     if (!hit) throw new BadCredentials("Invalid credentials.");
     const vault = await Vault._decrypt(blob, await importRaw(hit[0]), save, hit[0]);
     vault.pendingCodes = [normCode(code)];
@@ -336,16 +355,22 @@ export class Vault {
   /** True if this is a second, different recovery code of the vault (for "I lost the password and the Authenticator"). */
   async checkSecondCode(code) {
     if (!this.pendingCodes || this.pendingCodes.includes(normCode(code))) return false;
-    const hit = await unwrapWithCode(this.rec, code);
+    const hit = await this._findCode(code);
     if (!hit || !safeEqual(toB64(hit[0]), toB64(this.dekRaw))) return false;
     this.pendingCodes.push(normCode(code));
     return true;
   }
 
-  /** Sets the new password and uses up the recovery code(s) that opened the vault. Returns how many codes are left. */
+  /** Sets the new password and uses up the recovery code(s) that opened the vault. Returns how many codes are left.
+   *  A version 3 vault becomes version 4 here: its new codes are in newCodes, to show once. */
   async finishRecovery(newPassword) {
+    if (this.v < 4) {
+      this.pendingCodes = null;
+      await this.upgrade(newPassword);
+      return this.rec.length;
+    }
     for (const c of this.pendingCodes ?? []) {
-      const hit = await unwrapWithCode(this.rec, c);
+      const hit = await this._findCode(c);
       if (hit) this.rec.splice(hit[1], 1);
     }
     this.pendingCodes = null;
@@ -359,7 +384,7 @@ export class Vault {
     try { [nonce, ct] = [blob.nonce, blob.data].map(fromB64); }
     catch { throw new VaultError("corrupted"); }
     let plain;
-    try { plain = await subtle().decrypt({ name: "AES-GCM", iv: nonce, additionalData: blob.v === 3 ? AAD3 : AAD }, key, ct); }
+    try { plain = await subtle().decrypt({ name: "AES-GCM", iv: nonce, additionalData: dataAad(blob.v) }, key, ct); }
     catch { throw new BadCredentials("Invalid credentials."); }
     let data;
     try { data = JSON.parse(td.decode(plain)); } catch { data = null; }
@@ -373,6 +398,7 @@ export class Vault {
     const f = { v: blob.v, key, kdf: blob.kdf, data, _save: save, dekRaw };
     if (blob.v === 2) f.salt = fromB64(blob.salt);
     else Object.assign(f, { salt: fromB64(blob.salt), wrap: blob.wrap, rec: [...blob.rec] });
+    if (blob.v === 4) Object.assign(f, { rsalt: fromB64(blob.rsalt), rkdf: blob.rkdf });
     return new Vault(f);
   }
 
@@ -380,35 +406,64 @@ export class Vault {
     this.salt = randBytes(16);
     this.kdf = { ...KDF };
     const iv = randBytes(12);
-    this.wrap = toB64(cat(iv, await gcm(await deriveKey(password, this.salt, this.kdf), iv, this.dekRaw, AAD_PW)));
+    this.wrap = toB64(cat(iv, await gcm(await deriveKey(password, this.salt, this.kdf), iv, this.dekRaw, pwAad(this.v))));
+  }
+
+  /** Replaces all the recovery codes. */
+  async _setCodes(codes) {
+    if (this.v === 3) { this.rec = await Promise.all(codes.map((c) => wrapWithCode(this.dekRaw, c))); return; }
+    this.rsalt = randBytes(16);
+    this.rkdf = { ...RKDF };
+    const rec = [];
+    for (const c of codes) rec.push(await wrapWithCode4(this.dekRaw, c, this.rsalt, this.rkdf));
+    this.rec = rec;
+  }
+
+  _findCode(code) { return this.v === 4 ? unwrapWithCode4(this.rec, code, this.rsalt, this.rkdf) : unwrapWithCode(this.rec, code); }
+
+  /**
+   * Turns a vault of NSS 1.0 or 1.1 into version 4: new vault key, new password wrap, 8 new recovery codes (returned and
+   * kept in newCodes, to show once). Call it only after the whole login has succeeded, so the codes are always shown.
+   * The vault key changes too: a copy of the old file and an old code cannot open what is saved from now on.
+   * The password must be the current one (or, in finishRecovery, the new one). A stored fingerprint key stops working.
+   */
+  async upgrade(password) {
+    const { recovery, ...data } = this.data;
+    const dekRaw = randBytes(32), codes = newRecoveryCodes();
+    const next = new Vault({ v: 4, dekRaw, key: await importRaw(dekRaw), kdf: { ...KDF }, data, _save: this._save });
+    await next._wrapPassword(password);
+    await next._setCodes(codes);
+    await next.save();                               // if saving fails, this vault is still the old one
+    Object.assign(this, next, { newCodes: codes });
+    return codes;
   }
 
   async toText() {
     const nonce = randBytes(12);
     const plain = te.encode(JSON.stringify(this.data));
-    if (this.v === 2) {                              // opened with an old fingerprint key: stays version 2 until a password login
+    if (this.v === 2) {                              // stays version 2 until upgrade()
       const ct = await gcm(this.key, nonce, plain, AAD);
       return JSON.stringify({ v: 2, kdf: this.kdf, salt: toB64(this.salt), nonce: toB64(nonce), data: toB64(ct) });
     }
-    const ct = await gcm(this.key, nonce, plain, AAD3);
-    return JSON.stringify({ v: 3, kdf: this.kdf, salt: toB64(this.salt), wrap: this.wrap, rec: this.rec, nonce: toB64(nonce), data: toB64(ct) });
+    const ct = await gcm(this.key, nonce, plain, dataAad(this.v));
+    const codes = this.v === 4 ? { rkdf: this.rkdf, rsalt: toB64(this.rsalt) } : {};
+    return JSON.stringify({ v: this.v, kdf: this.kdf, salt: toB64(this.salt), wrap: this.wrap, ...codes, rec: this.rec, nonce: toB64(nonce), data: toB64(ct) });
   }
 
   async save() { await this._save(await this.toText()); }
 
-  /** Changes the master password (version 3). The recovery codes and the fingerprint key keep working. */
+  /** Changes the master password (not in version 2). The recovery codes and the fingerprint key keep working. */
   async changePassword(newPassword) {
-    if (this.v !== 3) throw new VaultError("no_recovery");
+    if (this.v < 3) throw new VaultError("no_recovery");
     await this._wrapPassword(newPassword);
     await this.save();
   }
 
   /** Makes 8 new recovery codes; the old ones stop working. Returns the codes, to show once. */
   async renewRecoveryCodes() {
-    if (this.v !== 3) throw new VaultError("no_recovery");
+    if (this.v < 3) throw new VaultError("no_recovery");
     const codes = newRecoveryCodes();
-    this.rec = await Promise.all(codes.map((c) => wrapWithCode(this.dekRaw, c)));
-    this.legacyRecovery = [];
+    await this._setCodes(codes);
     await this.save();
     return codes;
   }
@@ -430,15 +485,14 @@ export class Vault {
 
   /** Consumes a recovery code ("I lost my Authenticator"): returns how many are left, or null if invalid. */
   async useRecovery(code) {
-    if (this.v === 3) {
-      const hit = await unwrapWithCode(this.rec, code);
-      if (hit && safeEqual(toB64(hit[0]), toB64(this.dekRaw))) {
-        this.rec.splice(hit[1], 1);
-        await this.save();
-        return this.rec.length;
-      }
+    if (this.v >= 3) {
+      const hit = await this._findCode(code);
+      if (!hit || !safeEqual(toB64(hit[0]), toB64(this.dekRaw))) return null;
+      this.rec.splice(hit[1], 1);
+      await this.save();
+      return this.rec.length;
     }
-    const list = this.v === 3 ? this.legacyRecovery : this.data.recovery;     // a code of the old version, this session only
+    const list = this.data.recovery;
     const h = await hashCode(code);
     const i = list.findIndex((s) => safeEqual(s, h));
     if (i < 0) return null;
@@ -450,7 +504,7 @@ export class Vault {
   async resetMfa(secret, recoveryCodes) {
     this.data.totp = secret;
     this.data.last_step = 0;
-    if (this.v === 3) { this.rec = await Promise.all(recoveryCodes.map((c) => wrapWithCode(this.dekRaw, c))); this.legacyRecovery = []; }
+    if (this.v >= 3) await this._setCodes(recoveryCodes);
     else this.data.recovery = await Promise.all(recoveryCodes.map(hashCode));
     await this.save();
   }

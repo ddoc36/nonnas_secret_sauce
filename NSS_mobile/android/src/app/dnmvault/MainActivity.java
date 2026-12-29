@@ -57,7 +57,7 @@ public class MainActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF0A0A0A);
+        web.setBackgroundColor(0xFF000000);
         setContentView(web);
         web.setFilterTouchesWhenObscured(true);   // ignore taps while another app draws over NSS (tapjacking)
         try {                                  // do not offer to save the Master Password in a password service (Android 8+)
@@ -141,6 +141,7 @@ public class MainActivity extends Activity {
         if (p.endsWith(".js") || p.endsWith(".mjs")) return "text/javascript";
         if (p.endsWith(".css")) return "text/css";
         if (p.endsWith(".png")) return "image/png";
+        if (p.endsWith(".woff2")) return "font/woff2";
         if (p.endsWith(".svg")) return "image/svg+xml";
         if (p.endsWith(".ico")) return "image/x-icon";
         if (p.endsWith(".webmanifest") || p.endsWith(".json")) return "application/json";
