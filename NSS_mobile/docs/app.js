@@ -14,8 +14,8 @@ const KEY = "dnm_vault_v2";                 // encrypted vault, in the browser's
 const THEME_KEY = "dnm_theme";
 const LOCK_KEY = "dnm_autolock";
 const SVG_NS = "http://www.w3.org/2000/svg";
-const AUTOLOCK = { 1: 60, 5: 300, 10: 600, 15: 900, 30: 1800 };   // key -> seconds of inactivity (30 minutes at most)
-const APP_VERSION = "1.1.0";
+const AUTOLOCK = { 1: 60, 5: 300, 10: 600, 15: 900, 30: 1800, off: 0 };   // key -> seconds of inactivity (off: never, after a warning)
+const APP_VERSION = "2.0.0";
 const CLIP_SECONDS = 30;
 
 let vault = null;                           // unlocked vault (in memory only)
@@ -172,11 +172,15 @@ async function copy(text, titleKey, wipe) {
 window.dnmSaved = (ok) => (ok ? toast(t("toast_saved")) : info(t("error"), t("save_err")));   // called by the Android app
 
 // ------------------------------------------------------------------ theme, language, auto-lock
-function applyTheme(mode) {
-  if (mode === "light" || mode === "dark") document.documentElement.dataset.theme = mode;
-  else delete document.documentElement.dataset.theme;
+const THEMES = ["nero", "persiane", "pomodoro", "basilico", "limone", "amalfi", "melanzana", "tiramisu", "lavagna", "terracotta", "fragola"];      // colors in style.css
+function applyTheme(name) {
+  const root = document.documentElement;
+  root.dataset.theme = name;
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(root).getPropertyValue("--bg").trim();
 }
-const savedTheme = () => { try { return localStorage.getItem(THEME_KEY) || "dark"; } catch { return "dark"; } };
+// NSS 2.0 had "system", "light" and "dark": light becomes the closest light theme, the others black.
+const themeName = (v) => (THEMES.includes(v) ? v : v === "light" ? "pomodoro" : "nero");
+const savedTheme = () => { try { return themeName(localStorage.getItem(THEME_KEY)); } catch { return "nero"; } };
 // Lock when the person leaves the app (another app, the home screen, the screen turns off). Off by default.
 const LEAVE_KEY = "nss_leave_lock";
 const LEAVE = ["never", "now", "30"];
@@ -289,22 +293,6 @@ function codeBoxes(onEnter) {
 // ------------------------------------------------------------------ living decorations
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-/** Soft warm light and a few basil leaves drifting behind the screen (decoration only, ignored by screen readers). */
-function ambient(kind = "") {
-  const leaf = '<svg viewBox="0 0 40 24" aria-hidden="true"><path d="M2 12C10 0 30 0 38 12C30 24 10 24 2 12Z"/><path class="vein" d="M4 12H36"/></svg>';
-  const box = h("div", { class: `ambient ${kind}`, "aria-hidden": "true" },
-    h("i", { class: "blob b1" }), h("i", { class: "blob b2" }), h("i", { class: "blob b3" }));
-  for (let k = 0; k < 7; k++) {
-    const l = h("span", { class: "leaf" });
-    l.innerHTML = leaf;                                   // static, trusted markup
-    l.style.setProperty("--x", `${(k * 37 + 8) % 100}%`);
-    l.style.setProperty("--d", `${16 + (k % 4) * 5}s`);
-    l.style.setProperty("--delay", `${-k * 3.3}s`);
-    l.style.setProperty("--s", `${0.55 + (k % 3) * 0.25}`);
-    box.append(l);
-  }
-  return box;
-}
 
 /** The big logo: the tomato shield breathes, steam rises from it, a halo glows behind it. */
 function logoStage(size = 176) {
@@ -385,7 +373,8 @@ async function bioLogin() {
   vault = v;
   lastActivity = Date.now();
   if (!ctx) await stageFx("unlocked", 650);
-  afterLogin();
+  await afterLogin();
+  if (!ctx) await offerUpgrade();
 }
 
 async function bioSetup(kind = "strong") {
@@ -469,7 +458,7 @@ function showCooking() {                     // overlay: the typed values undern
     holder,
     h("div", { class: "cook-title" }, t("cook_title")),
     h("div", { class: "tip" }, h("b", {}, t("tip_label")), h("span", {}, tip)));
-  document.body.append(box);
+  ([...document.querySelectorAll("dialog[open]")].pop() ?? document.body).append(box);      // above the Help window too
   return () => box.remove();
 }
 
@@ -483,7 +472,7 @@ function bioGate() {
   const ctx = autofillCtx();
   const st = logoStage();
   st.addEventListener("click", bioLogin);                 // a tap on the logo asks again
-  mount(ambient(), h("div", { class: "center login gate reveal" }, st,
+  mount(h("div", { class: "center login gate reveal" }, st,
     h("div", { class: "brand" }, "NSS"), h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
     ctx?.domain ? h("p", { class: "for-site" }, ctx.app ? `${normHost(ctx.domain)} · ${ctx.app}` : normHost(ctx.domain)) : null));
   setTimeout(() => { if (rerender === bioGate && !document.hidden) bioLogin(); }, ctx ? 120 : rise ? 1300 : 350);   // after the sauce has drained
@@ -492,44 +481,154 @@ document.addEventListener("visibilitychange", () => {     // back in the app: th
   if (!document.hidden && rerender === bioGate && !vault) setTimeout(() => { if (!document.hidden && rerender === bioGate) bioLogin(); }, 250);
 });
 
-function loginScreen(recovery = false) {
-  if (!recovery && !pwMode && bioMode()) return bioGate();
-  rerender = () => loginScreen(recovery);
+function loginScreen() {
+  if (!pwMode && bioMode()) return bioGate();
+  rerender = loginScreen;
   const pw = input(t("master_pw"), "password");
   pw.addEventListener("input", () => stage()?.classList.toggle("typing", pw.value.length > 0));
-  const boxes = recovery ? null : codeBoxes(() => go.click());
-  const code = recovery ? input(t("recovery_ph")) : null;
-  const getCode = () => (recovery ? code.value : boxes.value());
-  const go = btn(t("login"), "primary big", () => login(recovery, pw, getCode, go));
-  for (const el of recovery ? [pw, code] : [pw]) el.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
+  const boxes = codeBoxes(() => go.click());
+  const go = btn(t("login"), "primary big", () => login(false, pw, boxes.value, go));
+  pw.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
   const ctx = autofillCtx();
-  mount(ambient(), langSelect("lang"), h("div", { class: "center login reveal" },
+  mount(helpButton(() => helpWindow()), langSelect("lang"), h("div", { class: "center login reveal" },
     logoStage(),
     h("div", { class: "brand" }, "NSS"),
     h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
     ctx?.domain ? h("p", { class: "for-site" }, t(ctx.mode === "save" ? "af_save_for" : "af_fill_for", { d: normHost(ctx.domain) })) : null,
-    h("p", { class: "muted" }, recovery ? t("login_hint_rec") : t("login_hint")),
-    h("div", { class: "stack" }, withEye(pw), recovery ? code : boxes.el, go,
-      btn(recovery ? t("use_auth") : t("lost_auth"), "link", () => loginScreen(!recovery)),
-      btn(t("forgot_pw"), "link", forgotScreen),
-      ctx ? null : btn(t("import_link"), "link", importVault))));
+    h("p", { class: "muted" }, t("login_hint")),
+    h("div", { class: "stack" }, withEye(pw), boxes.el, go)));
 }
 
-async function login(recovery, pw, getCode, button) {
+// ------------------------------------------------------------------ Help: lost Authenticator, lost password, restore from a backup
+const iconSpan = (icon) => {                  // static, trusted markup
+  const s = h("span", { class: "st-ic", "aria-hidden": "true" });
+  s.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[icon]}</svg>`;
+  return s;
+};
+const helpButton = (onclick) => h("button", { type: "button", class: "help", onclick }, iconSpan("help"), t("help"));
+const closeDialogs = () => document.querySelectorAll("dialog").forEach((d) => d.close());
+
+// Where a login reads and writes: the vault of this phone, or a backup being restored. The backup is a copy in memory: only when
+// someone has really logged in to it does it take the place of the vault (putInPlace).
+const phoneVault = () => ({ text: load(), save: store });
+function backupVault(text, name) {
+  const src = { text, name, save: async (x) => { src.text = x; } };
+  return src;
+}
+
+const ASIDE = `${KEY}_before_`;               // + date: the vaults replaced by a restore (the last 3)
+/** The backup becomes the vault. Returns what to tell the person; throws if there is no room to write. */
+function putInPlace(v, src) {
+  const previous = load();
+  if (previous) {
+    localStorage.setItem(ASIDE + Date.now(), previous);
+    Object.keys(localStorage).filter((k) => k.startsWith(ASIDE)).sort().slice(0, -3).forEach((k) => localStorage.removeItem(k));
+  }
+  localStorage.setItem(KEY, src.text);
+  v._save = store;
+  try { native()?.bioDisable?.(); } catch { /* nothing to do */ }     // the fingerprint was set up for the old vault
+  if (!backupName()) return t("restore_done");
+  try { native().backupClear(); } catch { /* nothing to do */ }       // that file can be newer than the restored one: never write over it
+  return t("restore_done") + "\n\n" + t("restore_backup_off");
+}
+
+/** The window behind the Help button. first: "menu" or "restore" (first start, Settings). */
+function helpWindow(first = "menu") {
+  return dialog((d, done) => {
+    const box = h("div", { class: "sheet" });
+    d.append(box);
+    let src = null;                            // the backup being restored
+    const page = (title, ...kids) => box.replaceChildren(h("h2", {}, title), ...kids.filter(Boolean));
+    const fileLine = () => (src ? h("p", {}, h("b", {}, t("restore_file", { f: src.name }))) : null);
+    const back = () => btn(t("back"), "link", () => (src ? restore() : menu()));
+    const onEnter = (go, ...els) => els.forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); }));
+    const code = (label) => input(t(label), "text", { autocapitalize: "characters" });
+
+    function menu() {
+      src = null;
+      const opt = (icon, title, need, go) => h("button", { type: "button", class: "opt" + (icon === "backup" ? " hot" : ""), onclick: go }, iconSpan(icon),
+        h("span", { class: "st-text" }, h("span", { class: "st-title" }, t(title)), h("span", { class: "st-sub" }, t("need", { x: t(need) }))));
+      page(t("help_title"), opt("password", "forgot_pw", "forgot_need", forgot), opt("authenticator", "lost_auth", "auth_need", lostAuth),
+        autofillCtx() ? null : opt("backup", "restore_title", "restore_need", restore), btn(t("close"), "link", () => done(null)));
+    }
+
+    function lostAuth() {
+      const pw = input(t("master_pw"), "password"), c = code("recovery_ph");
+      const go = btn(t("continue"), "primary big", () => login(true, pw, () => c.value, go, src ?? phoneVault()));
+      onEnter(go, pw, c);
+      page(t("lost_auth"), fileLine(), h("p", {}, t("auth_text")), h("div", { class: "stack" }, withEye(pw), c, go), back());
+    }
+
+    function forgot() {
+      const from = src ?? phoneVault();
+      let both = false;
+      const c1 = code("recovery_ph"), c2 = code("recovery_ph2");
+      const boxes = codeBoxes(() => go.click());
+      const text = h("p", {}, t("forgot_text"));
+      const second = h("div", { class: "stack" }, boxes.el);
+      const toggle = h("input", { type: "checkbox", onchange: () => {
+        both = toggle.checked;
+        text.textContent = t(both ? "forgot_text_both" : "forgot_text");
+        second.replaceChildren(both ? c2 : boxes.el);
+      } });
+      const go = btn(t("continue"), "primary big", async () => {
+        const wait = lockedUntil - Date.now();
+        if (wait > 0) return info(t("wait_title"), t("wait_msg", { s: Math.ceil(wait / 1000) }));
+        let v = null, ok = false;
+        try {
+          try { v = await Vault.openWithCode(from.text, c1.value, from.save); } catch (e) { if (!(e instanceof BadCredentials)) throw e; }
+          if (v) ok = both ? await v.checkSecondCode(c2.value) : await v.checkTotp(boxes.value());
+        } catch (e) { return info(t("error"), errText(e, t("unexpected"))); }
+        if (!ok) {                               // same message whichever part is wrong
+          fails++;
+          lockedUntil = Date.now() + Math.min(2 ** fails, 60) * 1000;
+          return info(t("error"), t("invalid_creds"));
+        }
+        fails = 0;
+        closeDialogs();
+        newPasswordScreen(v, both, from);
+      });
+      onEnter(go, c1, c2);
+      page(t("forgot_title"), fileLine(), text, h("div", { class: "stack" }, c1, second, h("label", { class: "check" }, toggle, t("forgot_both")), go), back());
+    }
+
+    function restore() {
+      const pick = btn(src ? t("restore_file", { f: src.name }) : t("restore_pick"), "outline big", () => pickFile(".json,application/json", async (file) => {
+        try { const text = await file.text(); parseBlob(text); src = backupVault(text, file.name); }
+        catch (e) { return info(t("error"), errText(e, t("file_read_err"))); }
+        restore();
+      }));
+      const form = [];
+      if (src) {
+        const pw = input(t("restore_pw"), "password"), boxes = codeBoxes(() => go.click());
+        const go = btn(t("restore_go"), "primary big", () => login(false, pw, boxes.value, go, src));
+        onEnter(go, pw);
+        form.push(withEye(pw), boxes.el, go, btn(t("restore_forgot"), "link", forgot), btn(t("restore_lost"), "link", lostAuth));
+      }
+      page(t("restore_title"), h("p", {}, t("restore_text")), h("p", {}, h("b", {}, t("need", { x: t("restore_need") }))), h("div", { class: "stack" }, pick, ...form),
+        first === "menu" ? btn(t("back"), "link", menu) : btn(t("close"), "link", () => done(null)));
+    }
+    ({ menu, restore })[first]();
+  });
+}
+
+async function login(recovery, pw, getCode, button, src = phoneVault()) {
   const wait = lockedUntil - Date.now();
   if (wait > 0) return info(t("wait_title"), t("wait_msg", { s: Math.ceil(wait / 1000) }));
+  const label = button.textContent;
   button.disabled = true;
   button.textContent = t("verifying");
   const started = Date.now();
   const hideCooking = showCooking();
   await pause();
-  const reset = () => { hideCooking(); button.disabled = false; button.textContent = t("login"); };
+  const reset = () => { hideCooking(); button.disabled = false; button.textContent = label; };
   let v = null, ok = false, left = null;
   try {
-    try { v = await Vault.open(load(), pw.value, store); }
+    try { v = await Vault.open(src.text, pw.value, src.save); }
     catch (e) { if (!(e instanceof BadCredentials)) throw e; }
     if (v && recovery) { left = await v.useRecovery(getCode()); ok = left !== null; }
     else if (v) ok = await v.checkTotp(getCode());
+    if (ok && v.v < 4) await v.upgrade(pw.value);          // a vault of NSS 1.0 or 1.1: only now, after both checks
   } catch (e) {
     reset();
     return info(t("error"), errText(e, t("unexpected")));
@@ -542,22 +641,30 @@ async function login(recovery, pw, getCode, button) {
     return info(t("error"), t("invalid_creds"));
   }
   fails = 0;
+  let restored = null;
+  if (src.name) {
+    try { restored = putInPlace(v, src); }
+    catch { reset(); closeDialogs(); return info(t("error"), t("save_err")); }
+  }
   vault = v;
   lastActivity = Date.now();
   const minWait = autofillCtx() ? 0 : COOK_MIN_MS;          // filling a website: no time for the tip, go straight on
   await new Promise((r) => setTimeout(r, Math.max(0, minWait - (Date.now() - started))));
   hideCooking();
+  closeDialogs();
+  if (restored) await info(t("restore_title"), restored);
   if (recovery) await info(t("recovery_title"), t("recovery_used", { n: left }));
   if (v.newCodes) await migrated(v);
   afterLogin();
 }
 
-/** A vault of NSS 1.0 was just turned into the 1.1 format: show its new recovery codes once. */
+/** A vault of NSS 1.0 or 1.1 was just turned into the 1.2 format: show its new recovery codes once. */
 async function migrated(v) {
   const codes = v.newCodes;
   v.newCodes = null;
   let bio = false;
   if (bioMode()) { try { native().bioDisable(); bio = true; } catch { /* nothing to do */ } }   // the stored key was the old one
+  backupNow();                                             // the backup file must not keep the old recovery codes
   await showCodes(codes, t("codes_new_title"), t("migr_text") + (bio ? "\n\n" + t("migr_bio") : ""));
 }
 
@@ -573,45 +680,7 @@ function showCodes(codes, title, text) {
   });
 }
 
-// ------------------------------------------------------------------ "I forgot my password"
-function forgotScreen() {
-  rerender = forgotScreen;
-  let both = false;
-  const c1 = input(t("recovery_ph"), "text", { autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
-  const c2 = input(t("recovery_ph2"), "text", { autocomplete: "off", autocapitalize: "characters", spellcheck: "false" });
-  const boxes = codeBoxes(() => go.click());
-  const text = h("p", { class: "muted" }, t("forgot_text"));
-  const second = h("div", { class: "stack" }, boxes.el);
-  const toggle = h("input", { type: "checkbox", onchange: () => {
-    both = toggle.checked;
-    text.textContent = t(both ? "forgot_text_both" : "forgot_text");
-    second.replaceChildren(both ? c2 : boxes.el);
-  } });
-  const go = btn(t("continue"), "primary big", async () => {
-    const wait = lockedUntil - Date.now();
-    if (wait > 0) return info(t("wait_title"), t("wait_msg", { s: Math.ceil(wait / 1000) }));
-    let v = null, ok = false;
-    try {
-      try { v = await Vault.openWithCode(load(), c1.value, store); } catch (e) { if (!(e instanceof BadCredentials)) throw e; }
-      if (v) ok = both ? await v.checkSecondCode(c2.value) : await v.checkTotp(boxes.value());
-    } catch (e) { return info(t("error"), errText(e, t("unexpected"))); }
-    if (!ok) {                               // same message whichever part is wrong
-      fails++;
-      lockedUntil = Date.now() + Math.min(2 ** fails, 60) * 1000;
-      stageFx("shake", 600);
-      return info(t("error"), t("invalid_creds"));
-    }
-    fails = 0;
-    newPasswordScreen(v, both);
-  });
-  for (const el of [c1, c2]) el.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
-  mount(ambient(), langSelect("lang"), h("div", { class: "center login reveal" },
-    logoStage(130), h("div", { class: "title" }, t("forgot_title")), text,
-    h("div", { class: "stack" }, c1, second, h("label", { class: "check" }, toggle, t("forgot_both")), go,
-      btn(t("back_login"), "link", () => { pwMode = true; loginScreen(); }))));
-}
-
-function newPasswordScreen(v, two) {
+function newPasswordScreen(v, two, src) {
   rerender = null;
   const p1 = input(t("master_pw"), "password", { autocomplete: "new-password" });
   const p2 = input(t("repeat_pw"), "password", { autocomplete: "new-password" });
@@ -622,16 +691,21 @@ function newPasswordScreen(v, two) {
     go.disabled = true;
     const hideCooking = showCooking();
     await pause();
-    let left;
-    try { left = await v.finishRecovery(p1.value); }
+    let left, restored = null;
+    try {
+      left = await v.finishRecovery(p1.value);
+      if (src.name) restored = putInPlace(v, src);
+    }
     catch { hideCooking(); go.disabled = false; return info(t("error"), t("save_err")); }
     hideCooking();
     vault = v;
     lastActivity = Date.now();
-    await info(t("newpw_title"), t(two ? "newpw_done2" : "newpw_done", { n: left }));
+    if (restored) await info(t("restore_title"), restored);
+    if (v.newCodes) await migrated(v);                     // a vault of NSS 1.1: every old code was replaced
+    else await info(t("newpw_title"), t(two ? "newpw_done2" : "newpw_done", { n: left }));
     afterLogin();
   });
-  mount(ambient(), h("div", { class: "center login reveal" },
+  mount(h("div", { class: "center login reveal" },
     logoStage(130), h("div", { class: "title" }, t("newpw_title")),
     h("p", { class: "muted" }, t("newpw_text", { n: MIN_PASSWORD })),
     h("div", { class: "stack" }, withEye(p1), withEye(p2), go)));
@@ -660,14 +734,14 @@ function setupScreen() {
       if (canBackup()) await backupSetup(true);
     });
   };
-  mount(ambient(), langSelect("lang"), h("div", { class: "center login reveal" },
+  mount(helpButton(() => helpWindow("restore")), langSelect("lang"), h("div", { class: "center login reveal" },
     logoStage(),
     h("div", { class: "brand" }, "NSS"),
     h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
     h("div", { class: "stack" },
       h("p", { class: "muted" }, t("setup_intro", { n: MIN_PASSWORD })),
       withEye(p1), withEye(p2), btn(t("continue"), "green big", next),
-      btn(t("import_setup"), "link", importVault))));
+      btn(t("import_setup"), "link", () => helpWindow("restore")))));
 }
 
 function qrSvg(text) {                       // QR code as SVG, always black on white
@@ -742,10 +816,9 @@ function mainScreen(keepQuery = false) {
   gear.innerHTML = GEAR_SVG;                                // static, trusted markup
 
   jarsEnter = true;
-  mount(ambient("soft"), h("div", { class: "shell" },
+  mount(h("div", { class: "shell" },
     h("aside", { class: "side" },
-      h("div", { class: "logo" }, h("img", { class: "side-logo", src: "icons/icon-512.png", alt: "", width: 64, height: 64 }), h("span", {}, "NSS")),
-      h("div", { class: "greet" }, h("b", {}, greeting()), h("span", { id: "pantry" })),
+      h("div", { class: "greet" }, h("img", { src: "icons/icon-512.png", alt: "NSS", width: 56, height: 56 }), h("b", {}, greeting()), h("span", { id: "pantry" })),
       h("div", { class: "topbtns" }, btn(t("add_account"), "primary big add", () => entryDialog()))),
     h("main", { class: "list" },
       h("div", { class: "bar" }, search, h("span", { class: "count", id: "count" }), gear),
@@ -796,7 +869,7 @@ function jar(e, i, k = 0) {                  // one jar on the shelf: tap it to 
     ? h("div", { class: "label has-icon" }, h("img", { src: `data:image/png;base64,${e.logo}`, alt: "" }))
     : h("div", { class: "label", "aria-hidden": "true" }, initial(e.site));
   const el = h("button", { type: "button", class: "jar", "data-i": String(i), "aria-label": `${e.site}, ${e.user}`, onclick: () => jarSheet(i) },
-    h("span", { class: "lid" }), h("span", { class: dish ? "glass has-dish" : "glass" }, dish ?? (icon ? null : h("span", { class: "sauce" }, h("i"))), label, h("span", { class: "gleam" })),
+    h("span", { class: "lid" }), h("span", { class: dish ? "glass has-dish" : "glass" }, dish ?? (icon ? null : h("span", { class: "sauce" }, h("i"))), label),
     h("span", { class: "jname" }, e.site));
   el.style.setProperty("--i", String(Math.min(k, 24)));        // stagger of the entrance animation
   el.style.setProperty("--w", `${(k * 0.37) % 1.6}s`);         // each jar sloshes a little out of step
@@ -864,12 +937,12 @@ function entryDialog(editIndex = null, prefill = null) {
       return o;
     });
     const picker = h("div", { class: "dishpick" }, h("span", { class: "dtitle" }, t("dish_title")), h("div", { class: "dishgrid" }, ...opts));
-    d.append(sheet(h("h2", {}, t("dlg_title")), site, url, user, pass, picker, status,
+    d.append(sheet(h("h2", {}, t(editIndex === null ? "dlg_title" : "dlg_edit")), site, url, user, pass,
+      btn(t("generate"), "link red", () => { pass.value = generatePassword(); }), picker, status,
       btn(t("load_icon"), "", () => pickFile("image/*", async (file) => {
         try { logo = await thumbnail(file); status.textContent = t("logo_ok"); }
         catch { info(t("error"), t("bad_image")); }
       })),
-      btn(t("generate"), "", () => { pass.value = generatePassword(); }),
       h("div", { class: "row" }, btn(t("cancel"), "", () => done(false)),
         btn(t("save"), "primary", async () => {
           if (!site.value.trim()) return info(t("missing_title"), t("missing_msg"));
@@ -909,10 +982,10 @@ async function offerPendingSave(closeAfter) {
     }
     return finish();
   }
-  const choice = await dialog((d, done) => d.append(sheet(
+  const choice = closeAfter ? "save" : await dialog((d, done) => d.append(sheet(        // closeAfter: "Save" was just pressed in Android's own window
     h("h2", {}, t("save_offer_title")), h("p", {}, t("save_offer_text", { d: domain, u: p.user || "-" })),
     btn(t("save_yes"), "primary big", () => done("save")), btn(t("save_edit"), "outline big", () => done("edit")),
-    btn(t("cancel"), "link", () => done(null)))));
+    btn(t("dont_save"), "link", () => done(null)))));
   const entry = { site: suggestName(domain) || domain, url: domain, user: p.user, pass: p.pass, logo: null };
   if (choice === "save") {
     vault.entries.push(entry);
@@ -934,7 +1007,7 @@ function fillScreen(domain) {
   };
   const matches = vault.entries.filter((e) => siteMatches(e.url, domain));
   if (matches.length === 1) {                // only one login for this site: fill it right away
-    mount(ambient(), h("div", { class: "center login" }, logoStage(140), h("h2", {}, t("fill_now", { d: domain })),
+    mount(h("div", { class: "center login" }, logoStage(140), h("h2", {}, t("fill_now", { d: domain })),
       h("p", { class: "muted" }, matches[0].user)));
     let ok = false;
     try { ok = !!native()?.autofillPick?.(matches[0].user, matches[0].pass); } catch { ok = false; }
@@ -944,7 +1017,7 @@ function fillScreen(domain) {
     const list = vault.entries.filter((e) => showAll || siteMatches(e.url, domain));
     const rows = list.map((e) => h("button", { type: "button", class: "fillrow", onclick: () => pick(e) },
       h("b", {}, e.site), h("span", {}, e.user)));
-    mount(ambient(), h("div", { class: "center login reveal" },
+    mount(h("div", { class: "center login reveal" },
       logoStage(130),
       h("h2", {}, t("fill_title")),
       autofillCtx()?.app ? h("p", { class: "for-site" }, t("fill_from", { a: autofillCtx().app })) : null,
@@ -961,11 +1034,12 @@ function fillScreen(domain) {
 const GEAR_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.2 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></svg>';
 
 /** Android-style list of choices (radio buttons). Resolves with the chosen value, or null. */
-function choose(title, options, current) {
+function choose(title, options, current, swatches = false) {
   return dialog((d, done) => d.append(sheet(h("h2", {}, title),
     h("div", { class: "radios", role: "radiogroup" }, ...options.map(([value, label]) =>
       h("button", { type: "button", class: "radio-row", role: "radio", "aria-checked": String(value === current), onclick: () => done(value) },
-        h("span", { class: "radio" }), h("span", {}, label)))),
+        h("span", { class: "radio" }), h("span", {}, label),
+        swatches ? h("span", { class: "swatch", "data-theme": value, "aria-hidden": "true" }, h("i"), h("i"), h("i")) : null))),
     btn(t("cancel"), "link", () => done(null)))));
 }
 
@@ -994,6 +1068,7 @@ function openSettings() {
           ? settingRow("face", t("quick_name"), t(quick === "on" ? "st_quick_on" : quick === "none" ? "st_quick_none" : "st_quick_off"), later(() => bioSetup("quick")), quick === "on") : null,
         settingRow("autolock", t("autolock"), t("al_" + savedAutolock()), later(async () => {
           const v = await choose(t("autolock"), Object.keys(AUTOLOCK).map((k) => [k, t("al_" + k)]), savedAutolock());
+          if (v === "off" && savedAutolock() !== "off" && !(await confirmBox(t("al_off_title"), t("al_off_text"), t("al_off_btn")))) return;
           if (v) localStorage.setItem(LOCK_KEY, v);
         })),
         settingRow("leave", t("leave_name"), t("leave_" + savedLeave()), later(async () => {
@@ -1014,14 +1089,14 @@ function openSettings() {
             if (v) changeLanguage(v);
           })),
           settingRow("theme", t("st_theme"), t("theme_" + savedTheme()), later(async () => {
-            const v = await choose(t("st_theme"), ["system", "light", "dark"].map((k) => [k, t("theme_" + k)]), savedTheme());
+            const v = await choose(t("st_theme"), THEMES.map((k) => [k, t("theme_" + k)]), savedTheme(), true);
             if (v) { localStorage.setItem(THEME_KEY, v); applyTheme(v); }
           })),
         ]],
         [t("sec_data"), [
           canBackup() ? settingRow("backup", t("st_backup"), backupName() ? t("st_backup_on", { f: backupName() }) : t("st_backup_off"), later(() => backupSetup())) : null,
           settingRow("export", t("st_export"), t("st_export_sub"), exportVault),
-          settingRow("import", t("st_import"), t("st_import_sub"), importVault),
+          settingRow("import", t("st_import"), t("st_import_sub"), () => helpWindow("restore")),
         ]],
         [t("sec_reset"), [
           settingRow("reset", t("st_reset_set"), t("st_reset_set_sub"), later(resetSettings)),
@@ -1088,8 +1163,21 @@ async function renewCodes() {
   const r = await askPassword(t("st_codes"), t("codes_new_text"), [], t("make_codes"));
   if (!r || !vault) return;
   let codes;
+  if (vault.v < 4) {                                       // opened by fingerprint and still in the old format
+    try { await vault.upgrade(r.pw); } catch { return info(t("error"), t("save_err")); }
+    return migrated(vault);
+  }
   try { codes = await vault.renewRecoveryCodes(); } catch { return info(t("error"), t("save_err")); }
   await showCodes(codes, t("codes_new_title"), t("rc_text"));
+}
+
+/** After a fingerprint or face login the password is not known, so an older vault cannot be updated: ask for it. */
+async function offerUpgrade() {
+  if (!vault || vault.v >= 4) return;
+  const r = await askPassword(t("up_title"), t("up_text"), [], t("up_btn"));
+  if (!r || !vault) return;
+  try { await vault.upgrade(r.pw); } catch { return info(t("error"), t("save_err")); }
+  await migrated(vault);
 }
 
 const SETTING_KEYS = [THEME_KEY, LOCK_KEY, LEAVE_KEY, "dnm_lang"];
@@ -1155,25 +1243,6 @@ async function exportVault() {
   const url = URL.createObjectURL(file);
   h("a", { href: url, download: "vault.json" }).click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-function importVault() {
-  pickFile(".json,application/json", async (file) => {
-    let text;
-    try { text = await file.text(); parseBlob(text); }
-    catch (e) { return info(t("error"), errText(e, t("file_read_err"))); }
-    if (load() && !(await confirmBox(t("import_title"), t("import_confirm"), t("replace")))) return;
-    try {
-      const previous = load();
-      if (previous) localStorage.setItem(`${KEY}_backup`, previous);   // one last safety copy
-      localStorage.setItem(KEY, text);
-    } catch { return info(t("error"), t("save_err")); }
-    vault = null;
-    document.querySelectorAll("dialog").forEach((d) => d.close());
-    try { native()?.bioDisable?.(); } catch { /* nothing to do */ }   // the fingerprint was set up for the old vault
-    await info(t("done_title"), t("import_ok"));
-    loginScreen();
-  });
 }
 
 // ------------------------------------------------------------------ startup

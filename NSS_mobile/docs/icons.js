@@ -7,6 +7,8 @@ export const ICONS = {
   // quick unlock: a face inside the scan corners
   face: '<path d="M3 7.5V5a2 2 0 0 1 2-2h2.5M16.5 3H19a2 2 0 0 1 2 2v2.5M21 16.5V19a2 2 0 0 1-2 2h-2.5M7.5 21H5a2 2 0 0 1-2-2v-2.5"/>'
     + '<path d="M9 9.5v1M15 9.5v1"/><path d="M12 9.5v3.6h-1.2"/><path d="M9.2 15.6a4 4 0 0 0 5.6 0"/>',
+  // help: a life buoy
+  help: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M5.7 5.7l3.5 3.5M14.8 14.8l3.5 3.5M18.3 5.7l-3.5 3.5M9.2 14.8l-3.5 3.5"/>',
   // lock when leaving: an arrow going out of a door
   leave: '<path d="M13 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H13"/><path d="M10 12h9M16.5 9l3 3-3 3"/>',
   // change master password: a key
