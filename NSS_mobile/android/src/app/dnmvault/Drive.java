@@ -81,13 +81,26 @@ class Drive {
     // ---------------------------------------------------------------- connecting
     private void choose(int key) {
         connecting = key;
-        String now = account();
+        Account now = account().isEmpty() ? null : new Account(account(), TYPE);
         try {
-            activity.startActivityForResult(AccountManager.newChooseAccountIntent(now.isEmpty() ? null : new Account(now, TYPE), null,
-                    new String[]{TYPE}, null, null, null, null), request);
+            activity.startActivityForResult(googlePanel(now), request);
+            return;
+        } catch (Throwable t) { /* no Google Play services, or too old: Android's own window */ }
+        try {
+            activity.startActivityForResult(AccountManager.newChooseAccountIntent(now, null, new String[]{TYPE}, null, null, null, null), request);
         } catch (Throwable t) {                                        // a phone without Google
+            connecting = -1;
             answer(key, null, "setup");
         }
+    }
+
+    /** Google's own "choose an account" panel, the one other apps show. Android's window cannot be read on some phones (white on white).
+     *  The same request as AccountPicker in Google's library, which NSS does not need for anything else. The answer is the same too. */
+    private static Intent googlePanel(Account now) {
+        return new Intent("com.google.android.gms.common.account.CHOOSE_ACCOUNT").setPackage("com.google.android.gms")
+                .putExtra("allowableAccountTypes", new String[]{TYPE})
+                .putExtra("selectedAccount", now)
+                .putExtra("alwaysPromptForAccount", true);             // also with only one account: the person sees which one it is
     }
 
     /** From MainActivity.onActivityResult: the person chose an account, or went back. */
