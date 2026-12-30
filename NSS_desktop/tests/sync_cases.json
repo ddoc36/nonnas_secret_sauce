@@ -1,0 +1,23 @@
+{"device": "aaaa1111",
+ "old": [{"site": "GitHub", "user": "mario", "pass": "è🍝", "url": "github.com", "logo": null}, {"site": "Bank", "user": "", "pass": "p", "logo": null}, {"site": "Bank", "user": "", "pass": "p", "logo": null}],
+ "merges": [
+  {"why": "newer wins, counts are put together",
+   "mine": {"entries": [{"id": "id000001", "mod": 5, "site": "A", "user": "new", "pass": "2", "use": {"pc": [3, 1]}}], "gone": {}},
+   "theirs": {"entries": [{"id": "id000001", "mod": 4, "site": "A", "user": "old", "pass": "1", "use": {"pc": [2, 1], "tel": [0, 7]}}], "gone": {}},
+   "out": {"entries": [{"id": "id000001", "mod": 5, "site": "A", "user": "new", "pass": "2", "use": {"pc": [3, 1], "tel": [0, 7]}}], "gone": {}}},
+  {"why": "added on both sides, deleted on one",
+   "mine": {"entries": [{"id": "id000001", "mod": 5, "site": "A", "user": "", "pass": ""}, {"id": "id000002", "mod": 5, "site": "B", "user": "", "pass": ""}], "gone": {}},
+   "theirs": {"entries": [{"id": "id000003", "mod": 5, "site": "C", "user": "", "pass": ""}], "gone": {"id000001": 9}},
+   "out": {"entries": [{"id": "id000002", "mod": 5, "site": "B", "user": "", "pass": ""}, {"id": "id000003", "mod": 5, "site": "C", "user": "", "pass": ""}], "gone": {"id000001": 9}}},
+  {"why": "changed after it was deleted elsewhere: it stays",
+   "mine": {"entries": [{"id": "id000001", "mod": 10, "site": "A", "user": "", "pass": ""}], "gone": {}},
+   "theirs": {"entries": [], "gone": {"id000001": 9}},
+   "out": {"entries": [{"id": "id000001", "mod": 10, "site": "A", "user": "", "pass": ""}], "gone": {"id000001": 9}}},
+  {"why": "same date: both sides choose the same one",
+   "mine": {"entries": [{"id": "id000001", "mod": 5, "site": "A", "user": "\uffee", "pass": ""}], "gone": {}},
+   "theirs": {"entries": [{"id": "id000001", "mod": 5, "site": "A", "user": "🍝", "pass": ""}], "gone": {}},
+   "out": {"entries": [{"id": "id000001", "mod": 5, "site": "A", "user": "🍝", "pass": ""}], "gone": {}}}],
+ "ranks": [
+  {"uses": [0, 4, 0], "out": [[0, 0], [1, 0], [2, 0]]},
+  {"uses": [1, 5, 0, 9, 2], "out": [[3, 2], [1, 1], [4, 1], [0, 0], [2, 0]]},
+  {"uses": [900, 0, 0], "out": [[0, 2], [1, 1], [2, 1]]}]}

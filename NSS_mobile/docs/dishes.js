@@ -1,5 +1,5 @@
-// The dishes that can fill a jar. Original vector drawings, made from simple shapes; same picture every time
-// (a fixed random seed per dish). Each returns SVG markup for a 100x100 square that fills the whole jar.
+// The dishes of the recipe card. Original vector drawings, made from simple shapes; same picture every time
+// (a fixed random seed per dish). Each returns SVG markup for a 100x100 square.
 
 export const DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"];
 

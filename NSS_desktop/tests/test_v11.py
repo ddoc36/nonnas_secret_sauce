@@ -1,5 +1,5 @@
 """GUI test of NSS 1.1 on the desktop: "I forgot my password", change password, new recovery codes, the move from a
-1.0 vault, automatic backup, reset settings, delete everything, the recipe card. Needs a display (xvfb-run on Linux)."""
+1.0 vault, export, reset settings, delete everything, the recipe card. Needs a display (xvfb-run on Linux)."""
 import json, os, sys, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,7 +44,7 @@ p1.insert(0, "short"); p2.insert(0, "short"); btn(app, "SAVE").invoke(); ok(msgs
 p1.delete(0, "end"); p2.delete(0, "end"); p1.insert(0, "second-password-456"); p2.insert(0, "second-password-456")
 btn(app, "SAVE").invoke(); pump(app)
 ok(msgs.pop()[2].endswith("Codes left: 7."), "new password set, one code used")
-ok(app.vault is not None and app.scroll.winfo_exists(), "logged in after the recovery")
+ok(app.vault is not None and app.tiles.winfo_exists(), "logged in after the recovery")
 vt.Vault.open(vt.vault_path(), "second-password-456")
 try: vt.Vault.open(vt.vault_path(), PWD); raise SystemExit("old password still opens")
 except vt.BadCredentials: print("  ok old password refused")
@@ -67,38 +67,26 @@ try: vt.Vault.open_with_code(vt.vault_path(), codes[0]); raise SystemExit("old c
 except vt.BadCredentials: print("  ok old codes dead")
 ok(vt.Vault.open_with_code(vt.vault_path(), new[4]) is not None, "new codes work")
 
-# ---------- 3. automatic backup: chosen file, written at every change of the accounts
-bk = tmp / "backups" / "NSS-backup.json"
-main.filedialog.asksaveasfilename = lambda **k: str(bk)
-app.backup_setup(); pump(app); btn(app._backup_win, "CHOOSE WHERE TO SAVE IT").invoke(); pump(app)
-ok(bk.exists() and settings.get("backup_path") == str(bk), "backup file chosen and written at once")
-ok(any(isinstance(x, ctk.CTkLabel) and "NSS-backup.json" in x.cget("text") for x in walk(app)), "toast says where")
-before = bk.stat().st_mtime_ns
+# ---------- 3. a new account
+bk = tmp / "exported.json"; main.filedialog.asksaveasfilename = lambda **k: str(bk)
 app.entry_dialog(); pump(app); dlg = tops(app)[-1]
 next(x for x in walk(dlg) if isinstance(x, ctk.CTkEntry) and x.cget("placeholder_text") == "Site Name").insert(0, "Bank")
-ok(list(app._dish_buttons) == main.DISHES and len(main.DISHES) == 10, "10 dishes, no classic")
-app._dish_buttons["focaccia"].invoke(); btn(dlg, "SAVE").invoke(); pump(app)
-ok(bk.stat().st_mtime_ns != before, "adding an account writes the backup")
-ok(vt.Vault.open(bk, "third-password-789").entries[0]["dish"] == "focaccia", "the backup holds the new account")
-ok(any(isinstance(x, ctk.CTkLabel) and x.cget("text") == "Backup updated" for x in walk(app)), "toast: Backup updated")
-bad = tmp / "a-file"; bad.write_text("x"); settings.save(backup_path=str(bad / "b.json"))   # its folder is a file: cannot write
-app.vault.entries[0]["user"] = "u2"; app.persist(accounts=True)
-ok(msgs.pop()[1] == "Automatic backup", "a backup that cannot be written is reported")
-settings.save(backup_path=str(bk))
+btn(dlg, "SAVE").invoke(); pump(app); app.export_vault()
+ok(vt.Vault.open(bk, "third-password-789").entries[0]["site"] == "Bank", "the exported file holds the new account")
 
 # ---------- 4. recipe card
 app.search.insert(0, "nonna"); app.refresh(); pump(app)
-card = next(x for x in walk(app.scroll) if hasattr(x, "nss_recipe"))
+card = next(x for x in walk(app.pantry) if hasattr(x, "nss_recipe"))
 texts = [x.cget("text") for x in walk(card) if isinstance(x, ctk.CTkLabel)]
 ok(any(x.startswith("1.  ") for x in texts) and any(x.startswith("•  ") for x in texts) and texts[-1].startswith("“"), "recipe: ingredients, steps, proverb")
 ok(set(eggs_tk.RECIPES) == set(main.DISHES), "a recipe for every dish")
 app.search.delete(0, "end"); app.refresh(); pump(app)
 
 # ---------- 5. reset settings keeps the vault
-settings.save(theme="light", autolock="30", leave_lock="now"); app.theme = "light"
+settings.save(grow=False, autolock="30", leave_lock="now")
 answers.append(True); app.reset_settings(); pump(app)
 s = settings.load()
-ok(not any(k in s for k in ("theme", "autolock", "leave_lock", "backup_path")) and app.vault is not None and vt.vault_path().exists(), "reset settings: vault kept")
+ok(not any(k in s for k in ("grow", "autolock", "leave_lock")) and app.vault is not None and vt.vault_path().exists(), "reset settings: vault kept")
 
 # ---------- 6. delete everything
 answers.append(False); app.wipe_all(); pump(app); ok(vt.vault_path().exists(), "first No: nothing deleted")

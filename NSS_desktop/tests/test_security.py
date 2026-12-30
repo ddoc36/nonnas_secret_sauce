@@ -71,11 +71,11 @@ assert [e["site"] for e in h.entries] == ["", "Bomb", "Ok"] and all(isinstance(e
 assert h.entries[1]["logo"] is None and h.entries[2]["logo"] == small and "url" not in h.entries[0]
 print("hostile vault content: OK")
 
-# 3. an image bomb passed straight to the jar drawing is ignored quickly (the desktop draws icons with Pillow)
+# 3. an image bomb passed straight to the drawing of an account is ignored quickly (the desktop draws icons with Pillow)
 os.environ.setdefault("DISPLAY", ":0")
 try:
     import main
-    t0 = time.time(); main.jar_image("Evil", bomb); assert time.time() - t0 < 2
+    t0 = time.time(); assert main.look.icon_image(bomb) is None and time.time() - t0 < 2
     print("image bomb: OK")
 except ImportError as e:                                  # no Tk in this environment
     print("image bomb: skipped (", e, ")")

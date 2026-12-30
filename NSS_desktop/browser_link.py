@@ -19,8 +19,7 @@ from multiprocessing.connection import Listener
 from pathlib import Path
 
 import nss_host
-import settings
-import themes
+import sync
 import vault as vt
 from sitematch import registrable, site_matches
 
@@ -190,7 +189,6 @@ class BrowserLink:
                     box["out"] = {"ok": False, "error": "bad_request"}
                 except OSError:
                     box["out"] = {"ok": False, "error": "save_failed"}
-                box["out"]["theme"] = themes.normalize(settings.get("theme"))     # the extension takes the colors of NSS
             box["done"].set()
 
     # -- connected browsers
@@ -237,8 +235,10 @@ class BrowserLink:
             self.on_event("add", host)
             return {"ok": True}
         found = {self._ref(host, i, e): e for i, e in enumerate(vault.entries) if site_matches(e.get("url", ""), host)}
+        found = dict(sorted(found.items(), key=lambda x: -sync.uses(x[1])))              # the most used first
         if op == "list":
             return {"ok": True, "accounts": [{"ref": r, "site": e["site"][:100], "user": e["user"][:200],
+                                          "pasta": e.get("pasta", ""), "color": e.get("color", 0),
                                           "exact": vt.normalize_host(e["url"]) == host} for r, e in list(found.items())[:50]]}
         if op in ("check", "save"):
             user, pw = msg.get("user"), msg.get("pass")
@@ -254,7 +254,7 @@ class BrowserLink:
             e = found.get(msg.get("ref")) if isinstance(msg.get("ref"), str) else None
             if not e:
                 return {"ok": False, "error": "not_found"}
-            self.on_event("filled", who["name"], e["site"])
+            self.on_event("filled", who["name"], e["site"], e)
             return {"ok": True, "user": e["user"], "pass": e["pass"]}
         return {"ok": False, "error": "bad_request"}
 
@@ -265,8 +265,7 @@ class BrowserLink:
             exact = [e for e in same_user if vt.normalize_host(e["url"]) == host]
             (exact or same_user)[0]["pass"] = pw
         else:
-            vault.entries.append({"site": registrable(host).split(".")[0].capitalize() or host, "user": user, "pass": pw, "logo": None,
-                                  "dish": "sugo", "url": host})
+            vault.entries.append({"site": registrable(host).split(".")[0].capitalize() or host, "user": user, "pass": pw, "logo": None, "url": host})
         try:
             self.save()
         except OSError:
@@ -276,7 +275,7 @@ class BrowserLink:
 
     def _ref(self, host, i, e):
         """Names an account for this website only; it changes if the account is edited and at every start of NSS."""
-        return hmac.new(self.key, json.dumps([host, i, e["site"], e["user"]]).encode(), "sha256").hexdigest()[:32]
+        return hmac.new(self.key, json.dumps([host, e.get("id", i), e["site"], e["user"]]).encode(), "sha256").hexdigest()[:32]
 
     def _pair(self, msg):
         if not self.code or time.time() > self.code_until:

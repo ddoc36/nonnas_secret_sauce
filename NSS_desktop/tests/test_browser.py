@@ -82,7 +82,7 @@ except AuthenticationError:
     pass
 code = link.new_code(); tok = host({"op": "pair", "code": code, "name": "Edge"})[0]["token"]
 out = host({"op": "list", "token": tok, "host": "github.com"}, {"op": "nope", "token": tok, "host": "github.com"}, [1])
-assert out[0]["theme"] == "nero"; bl.settings.save(theme="amalfi"); assert host({"op": "list"})[0]["theme"] == "amalfi"      # the extension follows the theme
+assert "theme" not in out[0] and out[0]["accounts"][0]["pasta"] in bl.sync.PASTA and 0 <= out[0]["accounts"][0]["color"] < 8
 assert out[0]["accounts"][0]["user"] == "mario" and out[1]["error"] == out[2]["error"] == "bad_request"
 c = Client(info["address"], authkey=bytes.fromhex(info["key"])); c.send_bytes(b"\xff not json"); assert json.loads(c.recv_bytes())["error"] == "bad_request"
 try: c.send_bytes(b"x" * 100_000); c.recv_bytes(); raise SystemExit("oversized request accepted")

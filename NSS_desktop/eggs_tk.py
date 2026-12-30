@@ -1,5 +1,5 @@
 """The one small surprise of the desktop app (the same as the phone app): type "nonna" in the search box and a recipe
-card appears, with one of the dishes of the jars: its name and jar, the ingredients (for 4 people), every step, and a
+card appears, with a dish: its name and picture, the ingredients (for 4 people), every step, and a
 proverb. Decoration only: nothing is saved and nothing touches the vault."""
 import random
 
@@ -417,8 +417,8 @@ PROVERBS = {
 
 
 class Eggs:
-    def __init__(self, app, jar_image, dishes, colors):
-        self.app, self.jar_image, self.dishes, self.c = app, jar_image, dishes, colors
+    def __init__(self, app, dish_image, dishes, colors):
+        self.app, self.dish_image, self.dishes, self.c = app, dish_image, dishes, colors
         self.recipe = None
 
     def recipe_card(self, parent, query):
@@ -435,9 +435,8 @@ class Eggs:
         card = ctk.CTkFrame(parent, fg_color=c["card"], border_width=1, border_color=c["primary"], corner_radius=16)
         head = ctk.CTkFrame(card, fg_color="transparent")
         head.pack(fill="x", padx=18, pady=(14, 4))
-        img = self.jar_image(" ", None, dish)
-        ctk.CTkLabel(head, image=ctk.CTkImage(img, size=(64, 80)), text="").pack(side="left")
-        ctk.CTkLabel(head, text=t("dish_" + dish), font=("Sansita", 26, "bold"), text_color=c["text"]).pack(side="left", padx=14)
+        ctk.CTkLabel(head, image=self.dish_image(dish, 84), text="").pack(side="left")
+        ctk.CTkLabel(head, text=t("dish_" + dish), font=(c["ui"], 26, "bold"), text_color=c["text"]).pack(side="left", padx=14)
         wrap = 620
 
         def heading(text):

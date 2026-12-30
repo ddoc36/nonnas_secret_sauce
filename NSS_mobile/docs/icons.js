@@ -15,8 +15,8 @@ export const ICONS = {
   password: '<circle cx="7.5" cy="12" r="4"/><path d="M11.5 12H21M17.5 12v3.5M20.5 12v2.5"/>',
   // recovery codes: a card with rows of characters
   codes: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M7 9h2M11 9h2M15 9h2M7 12.5h2M11 12.5h2M15 12.5h2M7 16h2M11 16h2"/>',
-  // automatic backup: a cloud with an arrow going up
-  backup: '<path d="M7 18.5H6a4 4 0 0 1-.4-8A6 6 0 0 1 17.3 8.6 4.5 4.5 0 0 1 17.5 18.5h-.5"/><path d="M12 20v-7.5M9 15l3-3 3 3"/>',
+  // Google Drive
+  cloud: '<path d="M7 18.5H6a4 4 0 0 1-.4-8A6 6 0 0 1 17.3 8.6 4.5 4.5 0 0 1 17.5 18.5z"/>',
   // reset settings: a circular arrow
   reset: '<path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/>',
   // delete everything: a bin
@@ -29,7 +29,11 @@ export const ICONS = {
     + '<path d="M10.6 11l1 1 1.9-2"/><path d="M10.5 18.6h3"/>',
   autofill: '<rect x="2.5" y="6.5" width="19" height="11" rx="2.5"/><circle cx="7.6" cy="12" r="2.2"/><path d="M9.8 12h7.4M15 12v2.1M17.2 12v1.6"/>',
   language: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
-  theme: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
   export: '<path d="M12 3.5v11"/><path d="M7.6 10.2 12 14.6l4.4-4.4"/><path d="M4 15.5v3a2.5 2.5 0 0 0 2.5 2.5h11a2.5 2.5 0 0 0 2.5-2.5v-3"/>',
   import: '<path d="M12 14.6v-11"/><path d="M7.6 7.9 12 3.5l4.4 4.4"/><path d="M4 15.5v3a2.5 2.5 0 0 0 2.5 2.5h11a2.5 2.5 0 0 0 2.5-2.5v-3"/>',
+  grow: '<rect x="3.5" y="3.5" width="10" height="10" rx="2.4"/><rect x="16.5" y="3.5" width="4" height="4" rx="1.2"/><rect x="16.5" y="10" width="4" height="4" rx="1.2"/><rect x="3.5" y="16.5" width="4" height="4" rx="1.2"/><path d="M12 20.5h8.5V17"/>',
+  backup: '<path d="M6 3.5h8l4.5 4.5v12.5h-12.5z"/><path d="M14 3.5V8h4.5M12 11.5v5M9.8 14.4l2.2 2.2 2.2-2.2"/>',
+  search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  pantry: '<rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M4 9.2h16M4 14.8h16M8 6.4v.1M12 6.4v.1M9 12v.1M15 12v.1M8 17.7v.1M13 17.7v.1"/>',
 };

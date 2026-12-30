@@ -1,6 +1,6 @@
 {
  "description": {
-  "message": "Compila i tuoi accessi dall'app desktop NSS. Offline: parla solo con NSS su questo computer."
+  "message": "Compila i tuoi accessi dall'app desktop NSS. Parla solo con NSS su questo computer."
  },
  "only_https": {
   "message": "NSS funziona solo sulle pagine https. Apri la pagina di accesso del sito."
@@ -106,5 +106,11 @@
  },
  "again": {
   "message": "Clicca di nuovo. Se non succede nulla, la pagina sta coprendo NSS: usa il pulsante NSS in alto nel browser."
+ },
+ "for_site": {
+  "message": "Per questo sito"
+ },
+ "fill": {
+  "message": "Compila"
  }
 }

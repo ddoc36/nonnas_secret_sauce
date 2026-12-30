@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT))
 import customtkinter as ctk, pyotp
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from PIL import ImageGrab
-import i18n, main, settings, vault as vt
+import i18n, main, vault as vt
 
 main.COOK_MIN_SECONDS = 0.2
 SHOTS = os.environ.get("NSS_SHOTS")
@@ -103,10 +103,9 @@ submit(app, BACK, codes1[0], "Continue"); ok(msgs.pop()[2] == "Invalid credentia
 app.close_help(); pump(app); ok(app.source is None and not vt._stage_dir().exists() and P.read_bytes() == before, "closing leaves nothing behind")
 
 # ---------- 4. restore with password + Authenticator
-settings.save(backup_path=str(good))
 app.show_restore(); pump(app); pick(app, good); submit(app, BACK, totp2.now(), "Check and restore")
 ok(sites(app) == ["Backup"] and app._help_win is None and app.vault.path == P, "backup restored and open")
-kind, title, text = msgs.pop(); ok("back in place" in text and "Automatic backup is now off" in text and app.backup_path() is None, "said so; automatic backup off")
+kind, title, text = msgs.pop(); ok("back in place" in text, "said so")
 ok(good.read_bytes() == backup_bytes, "the backup file itself is untouched")
 ok(len(aside()) == 1 and aside()[0].read_bytes() == before and not vt._stage_dir().exists(), "the old vault is put aside, whole")
 app.vault.entries[0]["user"] = "changed"; app.persist(); ok(vt.Vault.open(P, BACK).entries[0]["user"] == "changed", "later changes go to the vault")

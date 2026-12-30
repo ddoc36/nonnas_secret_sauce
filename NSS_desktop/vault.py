@@ -35,6 +35,8 @@ from argon2.low_level import Type, hash_secret_raw
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import sync
+
 ISSUER = "NSS"                                  # name shown in the Authenticator app
 MIN_PASSWORD = 10
 TOTP_STEP = 30                                  # seconds a code stays valid
@@ -291,8 +293,11 @@ def _clean_entries(data: dict) -> dict:
         for f in ("url", "dish"):
             if f in e and not isinstance(e[f], str):
                 e.pop(f)
+        sync.clean(e)
         clean.append(e)
-    data["entries"] = clean
+    sync.fill(clean, old=True)
+    data["entries"], data["gone"] = clean, sync.clean_gone(data.get("gone"))
+    data["head"] = data["head"] if sync._count(data.get("head")) else 0
     data["recovery"] = [c for c in data.get("recovery", []) if isinstance(c, str)] if isinstance(data.get("recovery"), list) else []
     # (versions 3 and 4 keep the codes outside "data"; Vault drops this list there)
     data["last_step"] = data.get("last_step") if isinstance(data.get("last_step"), int) else 0
@@ -313,6 +318,29 @@ class Vault:
         self.rsalt, self.rkdf = rsalt, dict(rkdf or RKDF)
         self.new_codes: list[str] | None = None     # set by upgrade(): show them once
         self.pending_codes: list[str] | None = None
+        self._remember()
+
+    def _remember(self) -> None:
+        """Notes how the accounts are now: save() compares them with this to know what was changed and what was deleted."""
+        self.data.setdefault("gone", {})
+        self._seen = {e["id"]: sync.canon(e) for e in self.entries if "id" in e}
+
+    def _stamp(self) -> None:
+        """Before saving: dates the accounts that were changed and notes the deleted ones, for Google Drive."""
+        for e in self.entries:
+            sync.clean(e)
+            if "id" in e and self._seen.get(e["id"], "") != sync.canon(e):
+                e["mod"] = max(sync.now_ms(), e.get("mod", 0) + 1)
+        sync.fill(self.entries, old=False)
+        here = {e["id"] for e in self.entries}
+        for i in self._seen:
+            if i not in here:
+                self.data["gone"][i] = sync.now_ms()
+        self._remember()
+
+    def _new_head(self) -> None:
+        """The password, the Authenticator or the recovery codes changed: the newest ones win on every device."""
+        self.data["head"] = max(sync.now_ms(), self.data.get("head", 0) + 1)
 
     @property
     def entries(self) -> list[dict]:
@@ -325,7 +353,7 @@ class Vault:
     @classmethod
     def create(cls, path: Path, password: str, secret: str, recovery_codes: list[str]) -> "Vault":
         dek = os.urandom(32)
-        vault = cls(Path(path), dek, b"", dict(KDF), {"totp": secret, "last_step": 0, "entries": []})
+        vault = cls(Path(path), dek, b"", dict(KDF), {"totp": secret, "last_step": 0, "entries": [], "gone": {}})
         vault._wrap_password(password)
         vault._set_codes(recovery_codes)
         vault.save()
@@ -360,7 +388,15 @@ class Vault:
     def open(cls, path: Path, password: str) -> "Vault":
         """Opens with the master password. An older vault stays as it is: see upgrade()."""
         path = Path(path)
-        blob = cls._read(path)
+        return cls._open(path, cls._read(path), password)
+
+    @classmethod
+    def open_text(cls, text: str, password: str) -> "Vault":
+        """The same for a vault that is not a file of this computer (the copy on Google Drive). Never save it: use adopt."""
+        return cls._open(vault_path(), check_blob(text), password)
+
+    @classmethod
+    def _open(cls, path: Path, blob: dict, password: str) -> "Vault":
         try:
             pw_key = _derive(password, base64.b64decode(blob["salt"], validate=True), blob["kdf"])
         except (ValueError, HashingError):
@@ -419,11 +455,13 @@ class Vault:
         return len(self.rec)
 
     def _wrap_password(self, password: str) -> None:
+        self._new_head()
         self.salt, self.kdf, iv = os.urandom(16), dict(KDF), os.urandom(12)
         self.wrap = _b64(iv + AESGCM(_derive(password, self.salt, self.kdf)).encrypt(iv, self.key, PW_AAD[self.v]))
 
     def _set_codes(self, codes: list[str]) -> None:
         """Replaces all the recovery codes."""
+        self._new_head()
         if self.v == 3:
             self.rec = [_wrap_code(self.key, c) for c in codes]
             return
@@ -465,9 +503,60 @@ class Vault:
         self.save()
         return codes
 
-    def to_text(self) -> str:
+    # -- Google Drive: the file there is a normal vault.json, without what belongs to this computer only
+    LOCAL = ("drive", "browsers")
+
+    def _head_digest(self) -> str:
+        """Ties the outer part of the file (password and recovery codes) to the encrypted part: nobody can put an old one back."""
+        return hashlib.sha256(json.dumps([self.kdf, _b64(self.salt), self.wrap, self.rkdf, _b64(self.rsalt), self.rec], sort_keys=True).encode()).hexdigest()
+
+    def sync_text(self) -> str:
+        data = {k: v for k, v in self.data.items() if k not in self.LOCAL}
+        return self.to_text({**data, "head_digest": self._head_digest()})
+
+    def sync_state(self) -> str:
+        return sync.state(self.data)
+
+    def merge_text(self, text: str) -> tuple[bool, bool]:
+        """Puts the copy from Google Drive together with this vault. Returns (this vault changed, the copy on Drive is out of date).
+        BadCredentials: that copy has another key (it belongs to another vault, see adopt)."""
+        blob = check_blob(text)
+        if blob["v"] != 4:
+            raise BadCredentials("other vault")
+        other = Vault._decrypt(self.path, blob, self.key)
+        return self._merge(other)
+
+    def _merge(self, other: "Vault") -> tuple[bool, bool]:
+        before, theirs = self.sync_state(), other.sync_state()
+        self.data.update(sync.merge(self.data, other.data))
+        if other.data["head"] > self.data.get("head", 0) and other.data.get("head_digest") == other._head_digest():
+            self.data.update(head=other.data["head"], totp=other.data["totp"], last_step=other.data["last_step"])
+            for f in ("kdf", "salt", "wrap", "rkdf", "rsalt", "rec"):
+                setattr(self, f, getattr(other, f))
+        elif other.data["totp"] == self.data["totp"]:              # a code used on one device is used up on the other too
+            self.data["last_step"] = max(self.data["last_step"], other.data["last_step"])
+        self._remember()
+        after = self.sync_state()
+        return after != before, after != theirs
+
+    def adopt(self, other: "Vault") -> None:
+        """This device joins the vault on Google Drive (already opened with its password): the accounts are put together, and
+        from now on the password, the Authenticator and the recovery codes are the ones of that vault."""
+        self.data["head"] = -1
+        self.key = other.key
+        same = {(e["site"].lower(), e["user"], e.get("url", ""), e["pass"]): e["id"] for e in other.entries}
+        here = {e["id"] for e in self.entries}
+        for e in self.entries:                                     # the same account, written by hand on both: only one stays
+            twin = same.pop((e["site"].lower(), e["user"], e.get("url", ""), e["pass"]), None)
+            if twin and twin not in here:
+                e["id"] = twin
+        other.data["head_digest"] = other._head_digest()           # it was opened with its password: no doubt about it
+        other.data["head"] = max(other.data["head"], 1)
+        self._merge(other)
+
+    def to_text(self, data: dict | None = None) -> str:
         nonce = os.urandom(12)
-        plain = json.dumps(self.data).encode()
+        plain = json.dumps(self.data if data is None else data).encode()
         if self.v == 2:
             return json.dumps({"v": 2, "kdf": self.kdf, "salt": _b64(self.salt), "nonce": _b64(nonce),
                                "data": _b64(AESGCM(self.key).encrypt(nonce, plain, AAD))})
@@ -476,6 +565,7 @@ class Vault:
                            "nonce": _b64(nonce), "data": _b64(AESGCM(self.key).encrypt(nonce, plain, DATA_AAD[self.v]))})
 
     def save(self) -> None:
+        self._stamp()
         text = self.to_text()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.parent.name in (".nss", "NSS", ".dnm_vault", "DNM Vault"):     # NSS's own folder: only you can open it
@@ -504,17 +594,23 @@ class Vault:
 
     def check_totp(self, code: str) -> bool:
         """Accepts the code (with ±30 s tolerance) only once."""
+        step = self.totp_step(code)
+        if step:
+            self.data["last_step"] = step                       # stops the same code being reused
+            self.save()
+        return bool(step)
+
+    def totp_step(self, code: str) -> int:
+        """The 30-second interval this code belongs to, 0 if it is wrong or was already used."""
         code = code.strip().replace(" ", "")
         if not (len(code) == 6 and code.isdigit()):
-            return False
+            return 0
         totp = pyotp.TOTP(self.data["totp"])
         now = int(time.time()) // TOTP_STEP
         for step in (now - 1, now, now + 1):
             if step > self.data["last_step"] and hmac.compare_digest(totp.at(step * TOTP_STEP), code):
-                self.data["last_step"] = step               # stops the same code being reused
-                self.save()
-                return True
-        return False
+                return step
+        return 0
 
     def use_recovery(self, code: str) -> int | None:
         """Consumes a recovery code ("I lost my Authenticator"). Returns how many are left, or None if invalid."""
@@ -523,6 +619,7 @@ class Vault:
             if not hit or not hmac.compare_digest(hit[0], self.key):
                 return None
             self.rec.pop(hit[1])
+            self._new_head()
             self.save()
             return len(self.rec)
         stored_list = self.data["recovery"]
@@ -536,11 +633,17 @@ class Vault:
 
     def reset_mfa(self, secret: str, recovery_codes: list[str]) -> None:
         self.data.update(totp=secret, last_step=0)
+        self._new_head()
         if self.v >= 3:
             self._set_codes(recovery_codes)
         else:
             self.data["recovery"] = [_hash_code(c) for c in recovery_codes]
         self.save()
+
+
+def sync_state_of(text: str, key: bytes) -> str:
+    """What the copy on Google Drive holds (see sync.state)."""
+    return Vault._decrypt(vault_path(), check_blob(text), key).sync_state()
 
 
 def _b64(b: bytes) -> str:

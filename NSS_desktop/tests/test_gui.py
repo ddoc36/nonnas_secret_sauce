@@ -2,7 +2,7 @@
 
 It uses a throw-away vault in a temp folder, so your own passwords are never touched.
 """
-import os, sys, tempfile, time
+import os, re, sys, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 tmp = Path(tempfile.mkdtemp()); os.environ["NSS_VAULT_FILE"] = str(tmp / "vault.json"); os.environ["NSS_LANG"] = "en"
@@ -38,7 +38,7 @@ app = main.App(); app.geometry("1100x700+0+0"); pump(app); shot(app, "1_setup")
 pw_box = entry(app, "Master Password"); assert pw_box.state["hidden"] and pw_box.eye.cget("text") == "Show"
 pw_box.eye.invoke(); assert not pw_box.state["hidden"] and pw_box.eye.cget("text") == "Hide"        # show / hide switch
 pw_box.eye.invoke(); assert pw_box.state["hidden"]
-assert app.theme == "nero" and any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Nonna's Secret Sauce" for w in walk(app))
+assert any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Nonna's Secret Sauce" for w in walk(app))
 entry(app, "Master Password").insert(0, PWD)
 entry(app, "Repeat Master Password").insert(0, "diversa-diversa")
 btn(app, "CONTINUE").invoke(); assert msgs.pop()[0] == "showwarning"          # don't match
@@ -59,8 +59,6 @@ assert btn(app, "DONE").cget("state") == "normal"
 btn(app, "COPY").invoke(); assert app.clipboard_get().split() == codes
 btn(app, "DONE").invoke(); pump(app); time.sleep(0.3); pump(app)
 assert (tmp / "vault.json").exists() and app.vault is not None
-bw = app._backup_win; assert bw.winfo_exists() and bw.title() == "Automatic backup"   # 1.1: the automatic backup step
-btn(bw, "Later, from Settings").invoke(); pump(app)
 print("setup OK, voci:", len(app.vault.entries))
 # lista vuota: messaggio di benvenuto e pulsante
 assert btn(app, "+ ADD YOUR FIRST ACCOUNT") and any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Your vault is empty" for w in walk(app))
@@ -75,57 +73,62 @@ btn(dlg, "GENERATE PASSWORD").invoke(); pw = entry(dlg, "Password").get(); asser
 shot(app, "4_dialog"); btn(dlg, "SAVE").invoke(); pump(app)
 app.vault.entries.append({"site": "Netflix", "user": "famiglia@example.com", "pass": "x", "logo": None}); app.persist(); app.refresh()
 shot(app, "5_main")
-jars = [w for w in walk(app.scroll) if isinstance(w, ctk.CTkButton) and w.cget("text") in ("GitHub", "Netflix")]
-assert sorted(w.cget("text") for w in jars) == ["GitHub", "Netflix"]                      # one jar per account
+gh, nf = app.vault.entries[0]["id"], app.vault.entries[1]["id"]
+assert set(app.tiles.boxes) == {gh, nf} and app.selected == gh                                   # one tile per account; the new one is open
 import base64, io
 from PIL import Image as _I
+import look, sync
 blue = io.BytesIO(); _I.new("RGBA", (50, 50), (0, 0, 255, 255)).save(blue, "PNG"); b64 = base64.b64encode(blue.getvalue()).decode()
-plain, with_icon = main.jar_image("GitHub"), main.jar_image("GitHub", b64)
-assert plain.getpixel((30, 67))[0] > 180 and plain.getpixel((30, 67))[2] < 90                      # no icon: red band on the label
-assert with_icon.getpixel((60, 80))[2] > 200 and with_icon.getpixel((60, 80))[0] < 60               # icon: it is the jar's content, no band
-assert main.initial("  !x") == "X" and main.initial("!!") == "?"
-img = main.jar_image("GitHub"); assert img.size == (120, 150) and img.getpixel((60, 40))[3] > 0      # the lid is drawn
+assert look.picture({"logo": b64}, 100).getpixel((50, 50))[:3] == (0, 0, 255)                      # its own icon instead of the pasta
+near = lambda im, c: sum(1 for x, n in ((p, n) for n, p in im.getcolors(99999)) if x[3] > 200 and max(abs(a - b) for a, b in zip(x, look.rgb(c))) < 40)
+for c in sync.COLORS:
+    assert near(look.pasta_image("rigatoni", c, 96), c) > 5, c                                      # the pasta has the color of the account
+assert len(sync.PASTA) == 16 and "ruota" not in sync.PASTA and look.pasta_image("ruota", "#FF0000", 40).tobytes() == look.pasta_image("penne", "#FF0000", 40).tobytes()
+def labels(w): return [x.cget("text") for x in walk(w) if isinstance(x, ctk.CTkLabel)]
 assert app.count.cget("text") == "2 accounts"
 app.search.insert(0, "NET"); app.refresh(); pump(app)
-assert app.count.cget("text") == "1 account" and not any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "GitHub" for w in walk(app.scroll)); shot(app, "5b_ricerca")
-app.search.delete(0, "end"); app.search.insert(0, "zzz"); app.refresh(); pump(app)
-assert any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "No accounts match your search." for w in walk(app.scroll))
-app.search.delete(0, "end"); app.refresh(); pump(app); assert app.count.cget("text") == "2 accounts"
-app.search.insert(0, "famiglia"); app.refresh(); assert app.count.cget("text") == "1 account"       # cerca anche per username
-app.search.delete(0, "end"); app.refresh()
-btn(app, "GitHub").invoke(); pump(app); sheet = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]; shot(app, "5c_sheet")
-btn(sheet, "COPY PASSWORD").invoke(); pump(app); assert app.clipboard_get() == pw and not msgs and app._toast is not None   # toast, not a popup
-assert any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Password copied" for w in walk(app._toast)); pump(app); shot(app, "5a_toast")
-assert any(isinstance(w, ctk.CTkLabel) and w.cget("text").startswith("Clipboard clears in") for w in walk(app._toast))
-btn(app, "GitHub").invoke(); pump(app); sheet = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-btn(sheet, "EDIT").invoke(); pump(app)
+assert list(app.tiles.boxes) == [nf] and not app.panel.winfo_ismapped(); shot(app, "5b_ricerca")
+app.search.delete(0, "end"); app.search.insert(0, "zzz"); app.refresh(); pump(app); assert "No accounts match your search." in labels(app.pantry)
+app.search.delete(0, "end"); app.search.insert(0, "famiglia"); app.refresh(); assert list(app.tiles.boxes) == [nf]      # cerca anche per username
+app.search.delete(0, "end"); app.refresh(); pump(app); assert len(app.tiles.boxes) == 2 and app.panel.winfo_ismapped()
+# a real click on a tile opens its details; a second one closes them
+def click(i):
+    x, y, w, h = app.tiles.boxes[i]; c = app.tiles.canvas
+    c.event_generate("<Motion>", x=x + 20, y=y + h - 10); c.event_generate("<Button-1>", x=x + 20, y=y + h - 10); pump(app)
+click(nf); assert app.selected == nf and "Netflix" in labels(app.panel)
+click(nf); assert app.selected is None and not app.panel.winfo_ismapped()
+click(gh); assert "Not used yet" in labels(app.panel)
+app._panel_eye.invoke(); assert app._panel_pw.cget("text") == pw; app._panel_eye.invoke(); assert pw not in app._panel_pw.cget("text")
+btn(app.panel, "COPY PASSWORD").invoke(); pump(app); assert app.clipboard_get() == pw and not msgs and app._toast is not None   # toast, not a popup
+assert "Password copied" in labels(app._toast) and any(x.startswith("Clipboard clears in") for x in labels(app._toast)); shot(app, "5a_toast")
+assert "Used once" in labels(app.panel) and list(app.vault.entries[0]["use"].values()) == [[1, 0]]
+# tiles grow with use, up to a maximum, and only at the next unlock
+for _ in range(6): app.used(nf, True)
+pump(app); size = lambda i: app.tiles.boxes[i][2] * app.tiles.boxes[i][3]
+app.tiles.draw(); assert size(gh) == size(nf)
+app._sizes = None; app.refresh(); pump(app); assert size(nf) > size(gh); one = size(nf)
+for _ in range(300): sync.count_use(app.vault.entries[1], "elsewhere")
+app._sizes = None; app.refresh(); pump(app); assert size(nf) == one, "the largest tile does not get larger"
+app.change_grow(); pump(app); assert size(nf) == size(gh); app.change_grow()
+# edit: the website is saved as a bare host, shape and color are saved, unknown fields stay
+app.vault.entries[0]["extra"] = "keep-me"
+app.selected = gh; app.refresh(); btn(app.panel, "EDIT").invoke(); pump(app)
 dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
 assert entry(dlg, "Site Name").get() == "GitHub" and entry(dlg, "Password").get() == pw
-dlg.destroy(); pump(app)
-# Website field: saved as a bare host, shown again on edit, and an edit never drops fields it does not know (e.g. from the phone app)
-app.vault.entries[0]["extra"] = "keep-me"
-btn(app, "GitHub").invoke(); pump(app); sheet = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-btn(sheet, "EDIT").invoke(); pump(app)
+entry(dlg, "Website (optional), e.g. github.com").insert(0, "https://www.GitHub.com/login")
+assert list(app._shape_buttons) == sync.PASTA; app._shape_buttons["farfalle"].invoke(); app._color_buttons[6].invoke(); shot(app, "4c_picker")
+btn(dlg, "SAVE").invoke(); pump(app); e = app.entry(gh)
+assert e["url"] == "github.com" and e["extra"] == "keep-me" and e["pass"] == pw and (e["pasta"], e["color"]) == ("farfalle", 6)
+btn(app.panel, "EDIT").invoke(); pump(app)
 dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-entry(dlg, "Website (optional), e.g. github.com").insert(0, "https://www.GitHub.com/login"); btn(dlg, "SAVE").invoke(); pump(app)
-assert app.vault.entries[0]["url"] == "github.com" and app.vault.entries[0]["extra"] == "keep-me" and app.vault.entries[0]["pass"] == pw
-btn(app, "GitHub").invoke(); pump(app); sheet = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-btn(sheet, "EDIT").invoke(); pump(app)
-dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-assert entry(dlg, "Website (optional), e.g. github.com").get() == "github.com"; shot(app, "4b_website")
-dlg.destroy(); pump(app)
-# dish in the jar: same 8 dishes as the phone app, saved in the entry, drawn inside the jar
-btn(app, "GitHub").invoke(); pump(app); sheet = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-btn(sheet, "EDIT").invoke(); pump(app)
-assert list(app._dish_buttons) == main.DISHES and len(main.DISHES) == 10 and "panzerotto" in main.DISHES and "focaccia" in main.DISHES
-app._dish_buttons["carbonara"].invoke(); pump(app)
-dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]; shot(app, "4c_dish_picker")
-btn(dlg, "SAVE").invoke(); pump(app)
-assert app.vault.entries[0]["dish"] == "carbonara" and app.vault.entries[0]["extra"] == "keep-me"
-plain, dished = main.jar_image("GitHub"), main.jar_image("GitHub", None, "carbonara")
-assert plain.getpixel((60, 40)) != dished.getpixel((60, 40))                                       # the dish fills the jar
-assert main.jar_image("X", None, "not-a-dish").tobytes() == main.jar_image("X", None, "sugo").tobytes()   # no dish: tomato pasta
-shot(app, "5d_dish_jar")
+assert entry(dlg, "Website (optional), e.g. github.com").get() == "github.com"; dlg.destroy(); pump(app)
+answers["askyesno"] = False; btn(app.panel, "DELETE").invoke(); assert len(app.vault.entries) == 2; answers["askyesno"] = True
+# many accounts scroll, a narrow window shows the details in place of the pantry, and every window has the NSS icon
+for places in (look.slots([2, 1, 1] + [0] * 40, c) for c in (2, 4)):
+    cells = [(x + a, y + b) for x, y, w, h in places for a in range(w) for b in range(h)]; assert len(cells) == len(set(cells)), "no tile covers another"
+app.geometry("640x700+0+0"); pump(app, 25); assert not app.pantry.winfo_ismapped() and app.panel.winfo_ismapped()
+app.select(gh); pump(app); assert app.pantry.winfo_ismapped(); app.geometry("1100x700+0+0"); pump(app, 25)
+assert not re.search(r"CTkToplevel\(", open(ROOT / "main.py").read().split("class CookingScreen")[1])     # only Window, which sets the icon
 raw = (tmp / "vault.json").read_text(); assert "GitHub" not in raw and "mario@" not in raw and pw not in raw
 print("uso OK")
 
@@ -210,13 +213,14 @@ print("caselle OK")
 assert i18n.STRINGS["en"].keys() == i18n.STRINGS["it"].keys(), set(i18n.STRINGS["en"]) ^ set(i18n.STRINGS["it"])
 import re
 used = set(re.findall(r'\bt\(\s*"([a-z0-9_]+)"', open(str(ROOT / "main.py")).read()))
+for f in ("eggs_tk.py", "tiles_tk.py"): used |= set(re.findall(r'\bt\(\s*"([a-z0-9_]+)"', open(ROOT / f).read()))
 used = {k for k in used if not k.endswith("_")}      # prefixes such as "theme_" are completed in code
 used |= {f"tip_{i}" for i in range(1, main.TIP_COUNT + 1)}
-used |= {"theme_" + m for m in main.THEMES} | {"al_" + k for k in main.AUTOLOCK} | {"err_incompatible", "err_unreadable"}
+used |= {"al_" + k for k in main.AUTOLOCK} | {"err_incompatible", "err_unreadable"}
 assert used <= set(i18n.STRINGS["en"]), used - set(i18n.STRINGS["en"])
 for lang in ("en", "it"):                                     # every placeholder formats in both languages
     for k, v in i18n.STRINGS[lang].items():
-        v.format(n=1, s=1, e="x", f="x", w="x", b="x", d="x", x="x")
+        v.format(n=1, a="x", s=1, e="x", f="x", w="x", b="x", d="x", x="x")
 assert i18n.get_lang() == "en"
 app.change_language("Italiano"); pump(app)
 assert i18n.get_lang() == "it" and btn(app, "ACCEDI") and btn(app, "Aiuto") and settings.get("lang") == "it"; shot(app, "10_login_it")
@@ -224,33 +228,25 @@ app.destroy()
 app = main.App(); app.geometry("1100x700+0+0"); pump(app)                                      # NSS_LANG=en ma la scelta salvata vince
 assert i18n.get_lang() == "it" and btn(app, "ACCEDI")
 attempt(PWD, pyotp.TOTP(new_secret).at(time.time() + 30)); assert app.vault is not None
-assert btn(app, "+ AGGIUNGI ACCOUNT") and not any(isinstance(w, ctk.CTkButton) and w.cget("text") == "BLOCCA" for w in walk(app))
+assert [b.title for b in app._nav.values()] == ["Dispensa", "Aggiungi", "Impostazioni"]
 pump(app); shot(app, "11_main_it")
 app.copy("x", "toast_pw"); assert any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Password copiata" for w in walk(app._toast))
-assert len(main.THEMES) == 11 and [main.themes.normalize(x) for x in ("dark", "system", None, 5, "light", "amalfi")] == ["nero"] * 4 + ["pomodoro", "amalfi"]
-for name in main.THEMES[::-1]:                                # every theme redraws the screen in its own colors; black, the base one, last
-    app.change_theme(name); pump(app, 2); c = main.themes.THEMES[name]
-    assert app.theme == settings.get("theme") == name and app.cget("fg_color")[0] == c["bg"] and app.search.cget("fg_color")[0] == c["card"]
-    assert all(abs(a - int(c["lid"][i:i + 2], 16)) < 12 for a, i in zip(main.jar_image("GitHub").getpixel((60, 7)), (1, 3, 5)))      # the lid
-    assert ctk.get_appearance_mode() == ("Dark" if c["dark"] else "Light")
 app.change_autolock("15"); assert settings.get("autolock") == "15"
-app.change_language("English"); pump(app); assert i18n.get_lang() == "en" and btn(app, "+ ADD ACCOUNT")
+app.change_language("English"); pump(app); assert i18n.get_lang() == "en" and app._nav["add"].title == "Add"
 app.toggle_menu(); pump(app, 40); shot(app, "11b_settings")
-labels = [w.cget("text") for w in walk(app._menu) if isinstance(w, ctk.CTkLabel)]
-assert "Settings" in labels and all(x in labels for x in ("Security", "Appearance", "Your data"))     # Android-style sections
-assert "Black" in labels and "After 15 minutes" in labels                                               # current values
+labs = [w.cget("text") for w in walk(app._menu) if isinstance(w, ctk.CTkLabel)]
+assert "Settings" in labs and all(x in labs for x in ("Security", "Appearance", "Your data"))     # Android-style sections
+assert "After 15 minutes" in labs                                               # current values
 rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
-assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Theme", "Export vault", "Import vault"}
-assert all(main.settings_icon(n) is not None for n in ("autolock", "authenticator", "language", "theme", "export", "import"))
+assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Bigger when used more", "Export vault", "Import vault"} and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
+assert all(main.settings_icon(n) is not None for n in ("autolock", "authenticator", "language", "grow", "export", "cloud", "settings", "import"))
 app._no_wait = True
 rows["Auto-lock"].command(); pump(app)
 radios = [w for w in walk(app._chooser) if isinstance(w, ctk.CTkRadioButton)]
 assert [r.cget("text") for r in radios] == ["After 1 minute", "After 5 minutes", "After 10 minutes", "After 15 minutes", "After 30 minutes", "Off: NSS stays open"]
 shot(app._chooser, "11c_autolock_choices") if False else None
 radios[1].invoke(); pump(app); assert app.autolock == "5" and settings.get("autolock") == "5"
-app.close_menu(); app.toggle_menu(); pump(app, 30)
-class Ev: widget = app.search
-app._menu_click(Ev); assert app._menu is None                                                          # un clic fuori chiude il menu
+app._nav["home"].invoke(); assert app._menu is None
 app.toggle_menu(); assert app._menu is not None; app.toggle_menu(); assert app._menu is None           # il pulsante apre e chiude
 app.destroy()
 os.environ["NSS_LANG"] = "it"; (tmp / "settings.json").unlink(); i18n.init(); assert i18n.get_lang() == "it"   # senza scelta salvata vale NSS_LANG

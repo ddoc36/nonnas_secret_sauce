@@ -33,10 +33,11 @@ import java.util.Map;
  * NSS (Nonna's Secret Sauce) for Android: a thin shell around the web app in assets/web.
  *
  * - The files are served from a private https address that exists only inside the app.
- * - Every other request (any other host, any other scheme) is blocked, and the app has no INTERNET permission.
+ * - Every other request (any other host, any other scheme) is blocked: the page has no network. The app itself uses it only for
+ *   Google Drive, if the person connects an account (Drive.java).
  * - Screenshots and the recent-apps thumbnail are disabled (FLAG_SECURE).
  * - A small bridge (DNMNative) gives the page what a browser cannot: sensitive-flagged clipboard copies,
- *   saving the backup file and opening an Authenticator app.
+ *   saving the exported file, Google Drive and opening an Authenticator app.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -44,12 +45,12 @@ public class MainActivity extends Activity {
     private static final String CLIP_LABEL = "NSS";
     private static final int REQ_OPEN = 1;
     private static final int REQ_SAVE = 2;
-    private static final int REQ_BACKUP = 3;
-    private static final String BACKUP_PREFS = "nss_backup";
+    private static final int REQ_ACCOUNT = 3;
 
     private WebView web;
     private ValueCallback<Uri[]> chooser;
     private byte[] pendingSave;
+    private Drive drive;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -77,6 +78,13 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setUserAgentString(s.getUserAgentString() + " DNMVaultApp");
 
+        drive = new Drive(this, REQ_ACCOUNT, new Drive.Page() {
+            public void tell(final String json) {
+                runOnUiThread(new Runnable() {
+                    public void run() { if (web != null) web.evaluateJavascript("window.nssDrive && window.nssDrive(" + json + ")", null); }
+                });
+            }
+        });
         web.addJavascriptInterface(new Bridge(), "DNMNative");
         web.setWebViewClient(new AppClient());
         web.setWebChromeClient(new WebChromeClient() {
@@ -218,58 +226,14 @@ public class MainActivity extends Activity {
             });
         }
 
-        // ---- automatic backup: a copy of the encrypted vault.json in a file the person chose (Downloads, Drive...)
-        /** Name of the backup file, or "" if none is chosen. */
+        // ---- Google Drive (see Drive.java): op is connect, forget, find, stamp, read, write, create, delete or revoke
+        /** Name of the connected Google account, or "". */
         @JavascriptInterface
-        public String backupStatus() {
-            Uri u = backupUri();
-            if (u == null) return "";
-            String name = null;
-            try (android.database.Cursor c = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
-                if (c != null && c.moveToFirst()) name = c.getString(0);
-            } catch (Throwable t) { name = null; }
-            return name != null ? name : "NSS-backup.json";
-        }
+        public String driveAccount() { return drive.account(); }
 
-        /** Opens Android's "save as" window; the answer arrives in window.nssBackup({ok, name}). */
+        /** The answer arrives in window.nssDrive({id: key, ok, value | error}). */
         @JavascriptInterface
-        public void backupChoose() {
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("application/json");
-                    i.putExtra(Intent.EXTRA_TITLE, "NSS-backup.json");
-                    try { startActivityForResult(i, REQ_BACKUP); }
-                    catch (ActivityNotFoundException e) { tellBackup(false); }
-                }
-            });
-        }
-
-        /** Writes the encrypted vault into the chosen file. True if it worked. */
-        @JavascriptInterface
-        public boolean backupWrite(String text) {
-            Uri u = backupUri();
-            if (u == null || text == null || text.length() > 64 * 1024 * 1024) return false;
-            try (OutputStream out = getContentResolver().openOutputStream(u, "wt")) {
-                if (out == null) return false;
-                out.write(text.getBytes(Charset.forName("UTF-8")));
-                return true;
-            } catch (Throwable t) {
-                return false;
-            }
-        }
-
-        /** Stops the automatic backup (the file already written stays where it is). */
-        @JavascriptInterface
-        public void backupClear() {
-            Uri u = backupUri();
-            if (u != null) {
-                try { getContentResolver().releasePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
-                catch (Throwable ignored) { }
-            }
-            getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).edit().clear().apply();
-        }
+        public void drive(String op, String id, String text, int key) { drive.run(op, id, text, key); }
 
         @JavascriptInterface
         public String bioMode() { return Biometric.mode(MainActivity.this); }
@@ -350,7 +314,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Asks the user where to save the backup file. */
+        /** Asks the user where to save the exported file. */
         @JavascriptInterface
         public void saveFile(final String name, final String text) {
             runOnUiThread(new Runnable() {
@@ -407,19 +371,8 @@ public class MainActivity extends Activity {
             Uri[] picked = (result == RESULT_OK && data != null && data.getData() != null) ? new Uri[]{data.getData()} : null;
             chooser.onReceiveValue(picked);
             chooser = null;
-        } else if (request == REQ_BACKUP) {
-            Uri u = (result == RESULT_OK && data != null) ? data.getData() : null;
-            if (u == null) { tellBackup(false); return; }
-            try {
-                getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
-            } catch (Throwable t) { /* some providers give no lasting access: the first write will tell */ }
-            Uri old = backupUri();
-            if (old != null && !old.equals(u)) {
-                try { getContentResolver().releasePersistableUriPermission(old, Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION); }
-                catch (Throwable ignored) { }
-            }
-            getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).edit().putString("uri", u.toString()).apply();
-            tellBackup(true);
+        } else if (request == REQ_ACCOUNT) {
+            drive.chosen(result, data);
         } else if (request == REQ_SAVE) {
             byte[] bytes = pendingSave;
             pendingSave = null;
@@ -437,16 +390,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Back closes an open window of the page first; otherwise the app closes (the unlocked vault is forgotten). */
-    private Uri backupUri() {
-        String s = getSharedPreferences(BACKUP_PREFS, MODE_PRIVATE).getString("uri", null);
-        return s == null ? null : Uri.parse(s);
-    }
-
-    private void tellBackup(boolean ok) {
-        if (web != null) web.evaluateJavascript("window.nssBackup && window.nssBackup({ok:" + ok + "})", null);
-    }
-
     /** Tells the page that NSS left the screen or came back ("Lock when I leave the app"). */
     private void tellAway(boolean gone) {
         if (web != null) web.evaluateJavascript("window.nssAway && window.nssAway(" + gone + ")", null);
@@ -458,20 +401,22 @@ public class MainActivity extends Activity {
     @Override
     protected void onStart() { super.onStart(); tellAway(false); }
 
+    /** Back closes an open window of the page, or goes back to the pantry; otherwise the app closes (the unlocked vault is forgotten). */
     @Override
     public void onBackPressed() {
-        web.evaluateJavascript(
-                "(function(){var l=document.querySelectorAll('dialog[open]'),d=l[l.length-1];if(d){d.close();return 1}return 0})()",
+        web.evaluateJavascript("window.nssBack && window.nssBack()",
                 new ValueCallback<String>() {
                     public void onReceiveValue(String value) {
-                        if (!"1".equals(value)) MainActivity.super.onBackPressed();
+                        if (!"true".equals(value)) MainActivity.super.onBackPressed();
                     }
                 });
     }
 
     @Override
     protected void onDestroy() {
+        drive.close();
         if (web != null) web.destroy();
+        web = null;
         super.onDestroy();
     }
 }

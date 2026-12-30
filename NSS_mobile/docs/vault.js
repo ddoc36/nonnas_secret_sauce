@@ -18,6 +18,7 @@
  * vault key and new recovery codes.
  * Requires hashwasm.argon2id (vendor/argon2.umd.min.js) already loaded as a global.
  */
+import * as sync from "./sync.js";
 export const MIN_PASSWORD = 10;
 export const ISSUER = "NSS";
 const KDF = { t: 3, m: 65536, p: 4 };               // Argon2id: 3 passes, 64 MiB, 4 lanes
@@ -293,12 +294,36 @@ function cleanEntries(list) {
     const c = { ...e, site: str(e.site), user: str(e.user), pass: str(e.pass) };
     c.logo = smallPng(e.logo) ? e.logo : null;
     for (const f of ["url", "dish"]) if (f in c && typeof c[f] !== "string") delete c[f];
+    sync.clean(c);
     return c;
   });
 }
 
 export class Vault {
-  constructor(fields) { Object.assign(this, { rec: [], newCodes: null }, fields); }
+  constructor(fields) { Object.assign(this, { rec: [], newCodes: null }, fields); this._remember(); }
+
+  /** Notes how the accounts are now: save() compares them with this to know what was changed and what was deleted. */
+  _remember() {
+    this.data.gone ??= {};
+    this._seen = new Map(this.entries.filter((e) => e.id).map((e) => [e.id, sync.canon(e)]));
+  }
+  /** Dates the accounts that were changed and notes the deleted ones, for Google Drive. */
+  _date() {
+    for (const e of this.entries) {
+      sync.clean(e);
+      if (e.id && this._seen.get(e.id) !== sync.canon(e)) e.mod = Math.max(Date.now(), (e.mod ?? 0) + 1);
+    }
+    const here = new Set(this.entries.map((e) => e.id));
+    for (const i of this._seen.keys()) if (!here.has(i)) this.data.gone[i] = Date.now();
+    this._remember();
+  }
+  async _stamp() {
+    this._date();
+    await sync.fill(this.entries, false);
+    this._date();
+  }
+  /** The password, the Authenticator or the recovery codes changed: the newest ones win on every device. */
+  _newHead() { this.data.head = Math.max(Date.now(), (this.data.head ?? 0) + 1); }
 
   get entries() { return this.data.entries; }
   /** How many recovery codes still work. */
@@ -307,7 +332,7 @@ export class Vault {
   /** save(text) is called on every save with the encrypted vault.json. Returns the vault; codes go in recoveryCodes. */
   static async create(password, secret, recoveryCodes, save) {
     const dekRaw = randBytes(32);
-    const vault = new Vault({ v: 4, dekRaw, key: await importRaw(dekRaw), kdf: { ...KDF }, data: { totp: secret, last_step: 0, entries: [] }, _save: save });
+    const vault = new Vault({ v: 4, dekRaw, key: await importRaw(dekRaw), kdf: { ...KDF }, data: { totp: secret, last_step: 0, entries: [], gone: {} }, _save: save });
     await vault._wrapPassword(password);
     await vault._setCodes(recoveryCodes);
     await vault.save();
@@ -395,6 +420,9 @@ export class Vault {
     else delete data.recovery;
     data.last_step = Number.isInteger(data.last_step) ? data.last_step : 0;
     data.entries = cleanEntries(data.entries);
+    await sync.fill(data.entries, true);
+    data.gone = sync.cleanGone(data.gone);
+    if (!Number.isSafeInteger(data.head) || data.head < 0) data.head = 0;
     const f = { v: blob.v, key, kdf: blob.kdf, data, _save: save, dekRaw };
     if (blob.v === 2) f.salt = fromB64(blob.salt);
     else Object.assign(f, { salt: fromB64(blob.salt), wrap: blob.wrap, rec: [...blob.rec] });
@@ -403,6 +431,7 @@ export class Vault {
   }
 
   async _wrapPassword(password) {
+    this._newHead();
     this.salt = randBytes(16);
     this.kdf = { ...KDF };
     const iv = randBytes(12);
@@ -411,6 +440,7 @@ export class Vault {
 
   /** Replaces all the recovery codes. */
   async _setCodes(codes) {
+    this._newHead();
     if (this.v === 3) { this.rec = await Promise.all(codes.map((c) => wrapWithCode(this.dekRaw, c))); return; }
     this.rsalt = randBytes(16);
     this.rkdf = { ...RKDF };
@@ -438,9 +468,59 @@ export class Vault {
     return codes;
   }
 
-  async toText() {
+  // -- Google Drive: the file there is a normal vault.json, without what belongs to one computer only ("drive", "browsers")
+  /** Ties the outer part of the file (password and recovery codes) to the encrypted part: nobody can put an old one back. */
+  _headDigest() {
+    const { t, m, p } = this.kdf, r = this.rkdf;
+    const py = (v) => JSON.stringify(v).replace(/,/g, ", ").replace(/:/g, ": ");      // exactly the text that vault.py makes
+    return sha256Hex(`[${py({ m, p, t })}, ${py(toB64(this.salt))}, ${py(this.wrap)}, ${py({ m: r.m, p: r.p, t: r.t })}, ${py(toB64(this.rsalt))}, [${this.rec.map(py).join(", ")}]]`);
+  }
+  async syncText() {
+    const { drive, browsers, ...data } = this.data;
+    return this.toText({ ...data, head_digest: await this._headDigest() });
+  }
+  syncState() { return sync.state(this.data); }
+
+  /** Puts the copy from Google Drive together with this vault. Returns {changed: this vault changed, remote: what that copy held}.
+   *  BadCredentials: that copy has another key (it belongs to another vault, see adopt). */
+  async mergeText(text) {
+    const blob = parseBlob(text);
+    if (blob.v !== 4) throw new BadCredentials("other vault");
+    const other = await Vault._decrypt(blob, this.key, this._save, this.dekRaw), remote = other.syncState();
+    return { changed: await this._merge(other), remote };
+  }
+  async _merge(other) {
+    const before = this.syncState(), d = other.data;
+    const digest = await other._headDigest();
+    await this._stamp();                                     // what was just changed here and is still being saved
+    const fresh = d.head > (this.data.head ?? 0) && d.head_digest === digest;
+    Object.assign(this.data, sync.merge(this.data, d));      // no await from here on: nobody sees a half-merged vault
+    if (fresh) {
+      Object.assign(this.data, { head: d.head, totp: d.totp, last_step: d.last_step });
+      for (const f of ["kdf", "salt", "wrap", "rkdf", "rsalt", "rec"]) this[f] = other[f];
+    } else if (d.totp === this.data.totp) this.data.last_step = Math.max(this.data.last_step, d.last_step);   // a code is used up everywhere
+    this._remember();
+    return this.syncState() !== before;
+  }
+  /** This phone joins the vault on Google Drive (already opened with its password): the accounts are put together, and from now
+   *  on the password, the Authenticator and the recovery codes are the ones of that vault. */
+  async adopt(other) {
+    const key = (e) => JSON.stringify([e.site.toLowerCase(), e.user, e.url ?? "", e.pass]);
+    const same = new Map(other.entries.map((e) => [key(e), e.id])), here = new Set(this.entries.map((e) => e.id));
+    for (const e of this.entries) {                          // the same account, written by hand on both: only one stays
+      const twin = same.get(key(e));
+      if (twin && !here.has(twin)) { e.id = twin; same.delete(key(e)); }
+    }
+    this.data.head = -1;
+    Object.assign(this, { key: other.key, dekRaw: other.dekRaw });
+    other.data.head = Math.max(other.data.head, 1);
+    other.data.head_digest = await other._headDigest();      // it was opened with its password: no doubt about it
+    await this._merge(other);
+  }
+
+  async toText(data = this.data) {
     const nonce = randBytes(12);
-    const plain = te.encode(JSON.stringify(this.data));
+    const plain = te.encode(JSON.stringify(data));
     if (this.v === 2) {                              // stays version 2 until upgrade()
       const ct = await gcm(this.key, nonce, plain, AAD);
       return JSON.stringify({ v: 2, kdf: this.kdf, salt: toB64(this.salt), nonce: toB64(nonce), data: toB64(ct) });
@@ -450,7 +530,13 @@ export class Vault {
     return JSON.stringify({ v: this.v, kdf: this.kdf, salt: toB64(this.salt), wrap: this.wrap, ...codes, rec: this.rec, nonce: toB64(nonce), data: toB64(ct) });
   }
 
-  async save() { await this._save(await this.toText()); }
+  /** One at a time and in order: an older version must never be written after a newer one. */
+  save() {
+    const run = async () => { await this._stamp(); await this._save(await this.toText()); };
+    const now = (this._line ?? Promise.resolve()).then(run);
+    this._line = now.catch(() => {});
+    return now;
+  }
 
   /** Changes the master password (not in version 2). The recovery codes and the fingerprint key keep working. */
   async changePassword(newPassword) {
@@ -470,17 +556,21 @@ export class Vault {
 
   /** Accepts the code (±30 s tolerance) only once. */
   async checkTotp(code) {
+    const step = await this.totpStep(code);
+    if (!step) return false;
+    this.data.last_step = step;                      // stops the same code being reused
+    await this.save();
+    return true;
+  }
+  /** The 30-second interval this code belongs to, 0 if it is wrong or was already used. */
+  async totpStep(code) {
     code = code.trim().replace(/\s/g, "");
-    if (!/^\d{6}$/.test(code)) return false;
+    if (!/^\d{6}$/.test(code)) return 0;
     const now = Math.floor(Date.now() / 1000 / TOTP_STEP);
     for (const step of [now - 1, now, now + 1]) {
-      if (step > this.data.last_step && safeEqual(await totpAtStep(this.data.totp, step), code)) {
-        this.data.last_step = step;                  // stops the same code being reused
-        await this.save();
-        return true;
-      }
+      if (step > this.data.last_step && safeEqual(await totpAtStep(this.data.totp, step), code)) return step;
     }
-    return false;
+    return 0;
   }
 
   /** Consumes a recovery code ("I lost my Authenticator"): returns how many are left, or null if invalid. */
@@ -489,6 +579,7 @@ export class Vault {
       const hit = await this._findCode(code);
       if (!hit || !safeEqual(toB64(hit[0]), toB64(this.dekRaw))) return null;
       this.rec.splice(hit[1], 1);
+      this._newHead();
       await this.save();
       return this.rec.length;
     }
@@ -504,23 +595,9 @@ export class Vault {
   async resetMfa(secret, recoveryCodes) {
     this.data.totp = secret;
     this.data.last_step = 0;
+    this._newHead();
     if (this.v >= 3) await this._setCodes(recoveryCodes);
     else this.data.recovery = await Promise.all(recoveryCodes.map(hashCode));
     await this.save();
   }
-}
-
-// ---- site tiles (same colors as the desktop app) ----
-export const TILE_COLORS = 6;                 // index into the six tile colors defined in style.css
-
-/** Same site name, same color: a small hash that the Python app computes identically. */
-export function tileIndex(site) {
-  let h = 5381;
-  for (const ch of site.toLowerCase()) h = (Math.imul(h, 33) + ch.codePointAt(0)) >>> 0;
-  return h % TILE_COLORS;
-}
-
-/** First letter or digit of the site name, in capitals ("?" if there is none). */
-export function initial(site) {
-  return (site.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase();
 }

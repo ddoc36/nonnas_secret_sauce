@@ -2,6 +2,8 @@
 vault.json
 NSS-backup*.json
 settings.json
+google_client*.json
+client_secret*.json
 *.bak
 *.tmp
 *.jks

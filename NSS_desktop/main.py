@@ -9,6 +9,7 @@ import json
 import math
 import os
 import random
+import secrets
 import shutil
 import sys
 import threading
@@ -18,159 +19,54 @@ from tkinter import TclError, filedialog, messagebox
 
 import customtkinter as ctk
 import qrcode
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageTk
 
+import gdrive
 import i18n
+import look
 import settings
-import themes
+import sync
 import vault as vt
 from browser_link import CODE_SECONDS, BrowserLink, register, unregister
+from drive_sync import DriveSync
 from eggs_tk import Eggs
+from i18n import LANGUAGES, t
+from look import asset
 from sauce_tk import SauceRise
 from sitematch import registrable
-from i18n import LANGUAGES, t
+from tiles_tk import Tiles
 
-# --- LOOK: the colors of the chosen theme (themes.py). customtkinter wants pairs (light mode, dark mode): here both are the same.
-# use_theme() changes these lists in place, so everything that is drawn afterwards has the new colors.
-(COLOR_PRIMARY, COLOR_ON_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_PRIMARY_TEXT, COLOR_BG, COLOR_SIDEBAR, COLOR_CARD, COLOR_TEXT,
- COLOR_TEXT_SECONDARY, COLOR_BORDER, COLOR_SHELF, BASIL, BASIL_DEEP) = ([None, None] for _ in range(13))
-BASIL_TEXT = BASIL
-JAR = {}                                                  # lid, lid2, paper, ink, glass: the jar drawing
-_icons = {}                                               # settings icons, already in the text color
-UI = {"nt": "Segoe UI"}.get(os.name, "Helvetica Neue" if sys.platform == "darwin" else "Inter")
-TITLE = ("Sansita", 24, "bold")                           # a typeface drawn for the labels of artisan food
+# --- LOOK: the colors come from look.py
+COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_ON_PRIMARY, COLOR_PRIMARY_TEXT = look.RED, look.RED_HOVER, "#FFFFFF", look.RED_TEXT
+COLOR_BG, COLOR_SIDEBAR, COLOR_CARD, COLOR_INPUT, COLOR_BORDER = look.BG, look.BAR, look.CARD, look.INPUT, look.BORDER
+COLOR_TEXT, COLOR_TEXT_SECONDARY, OK, OK_TEXT = look.TEXT, look.TEXT2, look.GREEN, look.GREEN_TEXT
+UI = "Helvetica Neue" if sys.platform == "darwin" else "Onest"      # customtkinter cannot load a typeface on macOS
+TITLE = (UI, 24, "bold")
 
-THEMES = list(themes.THEMES)                              # names come from i18n ("theme_" + key)
 LEAVE = ("never", "now", "30")                               # lock when the window is minimized: never, at once, after 30 s
 AUTOLOCK = {"1": 60, "5": 300, "10": 600, "15": 900, "30": 1800, "off": 0}   # key -> seconds of inactivity (off: never, after a warning)
 CLIPBOARD_SECONDS = 30
 COOK_MIN_SECONDS = 5.0            # the "cooking" screen stays at least this long, so it never just flashes
 TIP_COUNT = 12
-JARS_PER_ROW = 4
-APP_VERSION = "2.0.0"
-DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"]   # same as the phone app
+APP_VERSION = "2.1.0"
+DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"]   # the recipe card
 RISE_SECONDS = 10                  # the sauce rises during the last 10 seconds before the auto-lock
+PANEL_WIDTH = 320                  # the details of the chosen account, on the right
 
-
-def asset(name):
-    """Path of a file in assets/, also inside the PyInstaller executable."""
-    return Path(getattr(sys, "_MEIPASS", Path(__file__).parent)) / "assets" / name
-
-
-ctk.FontManager.load_font(str(asset("fonts/Sansita-Bold.ttf")))
-
-
-def use_theme(name):
-    """Sets the colors of a theme. The screens that are already open must be drawn again (App.change_theme does it)."""
-    c = themes.THEMES[name]
-    for pair, key in ((COLOR_PRIMARY, "primary"), (COLOR_ON_PRIMARY, "on"), (COLOR_PRIMARY_HOVER, "hover"), (COLOR_PRIMARY_TEXT, "primary_text"),
-                      (COLOR_BG, "bg"), (COLOR_SIDEBAR, "sidebar"), (COLOR_CARD, "card"), (COLOR_TEXT, "text"), (COLOR_TEXT_SECONDARY, "text2"),
-                      (COLOR_BORDER, "line"), (COLOR_SHELF, "shelf"), (BASIL, "basil"), (BASIL_DEEP, "ok")):
-        pair[:] = [c[key]] * 2
-    JAR.update({k: c[k] for k in ("lid", "lid2", "paper", "ink", "glass")})
-    _icons.clear()
-    soft, theme = [c["soft"]] * 2, ctk.ThemeManager.theme      # what customtkinter uses when a widget is given no color
-    theme["CTkScrollbar"].update(button_color=COLOR_BORDER, button_hover_color=COLOR_TEXT_SECONDARY)
-    theme["CTkButton"].update(hover_color=soft)
-    theme["CTkCheckBox"].update(hover_color=COLOR_PRIMARY_HOVER, checkmark_color=COLOR_ON_PRIMARY, border_color=COLOR_TEXT_SECONDARY)
-    theme["CTkRadioButton"].update(border_color=COLOR_TEXT_SECONDARY)
-    theme["CTkSwitch"].update(fg_color=COLOR_BORDER)
-    theme["CTkEntry"].update(fg_color=COLOR_CARD, border_color=COLOR_BORDER, text_color=COLOR_TEXT, placeholder_text_color=COLOR_TEXT_SECONDARY)
-    theme["DropdownMenu"].update(fg_color=COLOR_CARD, hover_color=soft, text_color=COLOR_TEXT)
-    ctk.set_appearance_mode("dark" if c["dark"] else "light")
-
-
-use_theme(themes.DEFAULT)
-
-
-def swatch(name):
-    """The small preview in the list of themes: background, shelf and main color of a theme."""
-    c, im = themes.THEMES[name], Image.new("RGBA", (216, 84), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    d.rounded_rectangle((2, 2, 213, 81), 24, fill=c["bg"], outline=COLOR_TEXT_SECONDARY[0], width=3)
-    for x, key in ((44, "card"), (108, "shelf"), (172, "primary")):
-        d.ellipse((x - 21, 21, x + 21, 63), fill=c[key])
-    return ctk.CTkImage(im, size=(72, 28))
+for f in ("Onest-Regular", "Onest-Bold"):
+    ctk.FontManager.load_font(str(asset(f"fonts/{f}.ttf")))
+ctk.set_appearance_mode("dark")
+_theme = ctk.ThemeManager.theme                              # what customtkinter uses when a widget is given no color
+_theme["CTkFont"]["family"] = UI
+_theme["CTkScrollbar"].update(button_color=COLOR_BORDER, button_hover_color=COLOR_TEXT_SECONDARY)
+_theme["CTkButton"].update(hover_color=COLOR_BORDER, corner_radius=12)
+_theme["CTkCheckBox"].update(hover_color=COLOR_PRIMARY_HOVER, checkmark_color=COLOR_ON_PRIMARY, border_color=COLOR_TEXT_SECONDARY)
+_theme["CTkRadioButton"].update(border_color=COLOR_TEXT_SECONDARY)
+_theme["CTkSwitch"].update(fg_color=COLOR_BORDER)
+_theme["CTkEntry"].update(fg_color=COLOR_INPUT, border_color=COLOR_BORDER, text_color=COLOR_TEXT, placeholder_text_color=COLOR_TEXT_SECONDARY)
+_theme["DropdownMenu"].update(fg_color=COLOR_CARD, hover_color=COLOR_BORDER, text_color=COLOR_TEXT)
 
 EXTENSION_DIR = asset("").parent / "browser_extension"      # what "Load unpacked" wants in the browser
-
-
-def initial(site):
-    """First letter or digit of the site name, shown on the jar label."""
-    return next((c.upper() for c in site if c.isalnum()), "?")
-
-
-def _font(size):
-    """The label font; a bold font of Windows, macOS or Linux, or Pillow's own, if it cannot be read."""
-    for name in (str(asset("fonts/Sansita-Bold.ttf")), "arialbd.ttf", "Arial Bold.ttf", "DejaVuSans-Bold.ttf", "LiberationSans-Bold.ttf"):
-        try:
-            return ImageFont.truetype(name, size)
-        except OSError:
-            continue
-    return ImageFont.load_default(size)
-
-
-_dish_cache = {}
-
-
-def dish_image(dish):
-    """The dish picture (shared with the phone app, rendered from the same drawing), or None."""
-    if dish not in DISHES:
-        return None
-    if dish not in _dish_cache:
-        try:
-            _dish_cache[dish] = Image.open(asset(f"dishes/{dish}.png")).convert("RGBA")
-        except OSError:
-            _dish_cache[dish] = None
-    return _dish_cache[dish]
-
-
-def jar_image(site, logo_b64=None, dish=None):
-    """Draws one sauce jar in the colors of the theme: lid, glass full of the chosen dish, paper label with the initial (or logo)."""
-    S, W, H = 3, 120, 150                                   # drawn 3x bigger, then shrunk for smooth edges
-    im = Image.new("RGBA", (W * S, H * S), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    line, lid = JAR["glass"], JAR["lid"]
-    d.rounded_rectangle((74, 14, 286, 72), 16, fill=lid, outline=line, width=4)                     # lid
-    for x in range(98, 270, 14):
-        d.line((x, 26, x, 62), fill=JAR["lid2"], width=3)
-    d.rectangle((90, 72, 270, 92), fill=(255, 255, 255, 60), outline=line, width=4)                 # neck
-    glass = (28, 88, 332, 438)
-    d.rounded_rectangle(glass, 58, fill=(255, 255, 255, 34), outline=line, width=4)
-    food = dish_image(dish if dish in DISHES else "sugo")  # an account without a dish shows the tomato pasta
-    if food is not None:                                    # the dish fills the whole glass
-        inner = (36, 96, 324, 430)
-        size = (inner[2] - inner[0], inner[3] - inner[1])
-        k = max(size[0] / food.width, size[1] / food.height)
-        f = food.resize((round(food.width * k), round(food.height * k)), Image.LANCZOS)
-        f = f.crop(((f.width - size[0]) // 2, (f.height - size[1]) // 2, (f.width - size[0]) // 2 + size[0], (f.height - size[1]) // 2 + size[1]))
-        mask = Image.new("L", size, 0)
-        ImageDraw.Draw(mask).rounded_rectangle((0, 0, size[0] - 1, size[1] - 1), 50, fill=255)
-        im.paste(f, inner[:2], mask)
-    shine = Image.new("RGBA", im.size, (0, 0, 0, 0))                                                # light on the glass
-    ImageDraw.Draw(shine).rounded_rectangle((52, 128, 64, 300), 6, fill=(255, 255, 255, 105))
-    im.alpha_composite(shine)
-    logo = None
-    if logo_b64 and isinstance(logo_b64, str) and len(logo_b64) <= 400_000:     # icons are stored small (100x100 PNG)
-        try:
-            src = Image.open(io.BytesIO(base64.b64decode(logo_b64, validate=True)))
-            if src.width * src.height > 1_000_000:          # a crafted "image bomb" from an imported vault: ignored
-                raise ValueError("image too large")
-            logo = src.convert("RGBA")
-        except Exception:                                   # anything that is not a small, valid image: no icon
-            logo = None
-    if logo:                                                # the icon IS the jar's content: no label
-        k = 200 / max(logo.size)                              # stored icons are small: scale up to fill the jar
-        logo = logo.resize((max(1, round(logo.width * k)), max(1, round(logo.height * k))), Image.LANCZOS)
-        im.alpha_composite(logo, (180 - logo.width // 2, 270 - logo.height // 2))
-    elif site.strip():                                       # a paper label low on the jar, so the dish shows
-        d.rounded_rectangle((112, 286, 248, 402), 10, fill=JAR["paper"], outline=JAR["ink"], width=3)
-        d.rounded_rectangle((122, 296, 238, 392), 5, outline=lid, width=3)
-        ch = initial(site)
-        font = _font(72)
-        box = d.textbbox((0, 0), ch, font=font)
-        d.text((180 - (box[0] + box[2]) / 2, 344 - (box[1] + box[3]) / 2), ch, font=font, fill=JAR["ink"])
-    return im.resize((W, H), Image.LANCZOS)
 
 
 def _win_private_copy(text):
@@ -214,30 +110,61 @@ def _win_private_copy(text):
         return False
 
 
-def greeting():
-    h = time.localtime().tm_hour
-    return t("greet_night" if h < 5 else "greet_morning" if h < 12 else "greet_afternoon" if h < 18 else "greet_evening")
+def settings_icon(name, size=24):
+    """Line icon in the color of the text (the same drawings as the phone app); "settings" is the ruota."""
+    try:
+        shape = Image.open(asset(f"icons/{name}.png")).convert("RGBA").getchannel("A")
+    except OSError:
+        return None
+    im = Image.new("RGBA", shape.size, COLOR_TEXT)
+    im.putalpha(shape)
+    return ctk.CTkImage(im, size=(size, size))
 
 
-def settings_icon(name):
-    """Line icon of a settings row (the same drawings as the phone app), in the text color of the theme."""
-    if name not in _icons:
+def dish_image(dish, size):
+    """The picture of a dish, for the recipe card."""
+    im = Image.open(asset(f"dishes/{dish}.png")).convert("RGBA")
+    im.thumbnail((size * 2, size * 2), Image.LANCZOS)
+    return ctk.CTkImage(im, size=(round(size * im.width / max(im.size)), round(size * im.height / max(im.size))))
+
+
+def set_window_icon(win):
+    """The NSS logo in the title bar and in the taskbar, instead of the one of customtkinter or Tk."""
+    try:
+        if os.name == "nt":
+            win.iconbitmap(asset("icon.ico"))
+        else:
+            win.nss_icon = ImageTk.PhotoImage(Image.open(asset("logo.png")).convert("RGBA").resize((128, 128), Image.LANCZOS), master=win)
+            win.iconphoto(False, win.nss_icon)
+    except (TclError, OSError):
+        pass
+
+
+class Window(ctk.CTkToplevel):
+    """Every window that opens above NSS."""
+
+    def __init__(self, app, title, size=None):
+        super().__init__(app)
+        set_window_icon(self)                              # at once: customtkinter puts its own icon after 200 ms if there is none
+        self.title(title)
+        if size:
+            self.geometry(size)
+        self.configure(fg_color=COLOR_BG)
+        self.transient(app)
+        self.after(100, self._grab)
+
+    def _grab(self):
         try:
-            shape = Image.open(asset(f"icons/{name}.png")).convert("RGBA").getchannel("A")
-            _icons[name] = []
-            for color in COLOR_TEXT:
-                im = Image.new("RGBA", shape.size, color)
-                im.putalpha(shape)
-                _icons[name].append(im)
-        except OSError:
-            _icons[name] = None
-    return ctk.CTkImage(*_icons[name], size=(24, 24)) if _icons[name] else None
+            if self.winfo_exists():
+                self.grab_set()
+        except TclError:                                   # closed or hidden in the meantime
+            pass
 
 
 class CookingScreen(ctk.CTkFrame):
     """Full-window overlay shown while the vault unlocks: a pot, a ladle stirring the sauce, and a security tip.
 
-    It has the colors of the theme, like the sauce-pot screen of the phone app.
+    Like the sauce-pot screen of the phone app.
     """
     VIEW_W, VIEW_H, TOP = 200, 204, -24            # the pot is drawn in this small coordinate space, then scaled up
 
@@ -250,10 +177,10 @@ class CookingScreen(ctk.CTkFrame):
         box = ctk.CTkFrame(self, fg_color="transparent")
         box.place(relx=0.5, rely=0.5, anchor="center")
         self.canvas = ctk.CTkCanvas(box, width=int(self.VIEW_W * self.k), height=int(self.VIEW_H * self.k),
-                                    bg=COLOR_BG[0], highlightthickness=0)
+                                    bg=COLOR_BG, highlightthickness=0)
         self.canvas.pack()
         ctk.CTkLabel(box, text=t("cook_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(10, 14))
-        ctk.CTkLabel(box, text=t("tip_label"), font=(UI, 12, "bold"), text_color=BASIL_TEXT).pack()
+        ctk.CTkLabel(box, text=t("tip_label"), font=(UI, 12, "bold"), text_color=OK_TEXT).pack()
         ctk.CTkLabel(box, text=t("tip_%d" % random.randint(1, TIP_COUNT)), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY,
                      wraplength=420, justify="center").pack(pady=(4, 0))
         self._job = None
@@ -280,7 +207,7 @@ class CookingScreen(ctk.CTkFrame):
         # steam: three wisps that rise and fade
         for n, x0 in enumerate((70, 100, 130)):
             ph = (now * .55 + n * .33) % 1
-            shade = themes.mix(COLOR_BG[0], COLOR_TEXT_SECONDARY[0], .8 * (1 - ph) * min(1, ph * 6))
+            shade = look.mix(COLOR_BG, COLOR_TEXT_SECONDARY, .8 * (1 - ph) * min(1, ph * 6))
             pts = []
             for j in range(7):
                 yy = 58 - ph * 22 - j * 5
@@ -335,7 +262,7 @@ class CodeBoxes(ctk.CTkFrame):
         self.boxes = []
         for i in range(n):
             e = ctk.CTkEntry(self, width=46, height=56, justify="center", font=(UI, 22, "bold"),
-                             text_color=COLOR_TEXT, fg_color=COLOR_CARD, border_color=COLOR_BORDER, border_width=1, corner_radius=8)
+                             text_color=COLOR_TEXT, fg_color=COLOR_INPUT, border_color=COLOR_BORDER, border_width=1, corner_radius=14)
             e.grid(row=0, column=i, padx=4)
             e.bind("<KeyRelease>", lambda ev, i=i: self._typed(ev, i))
             e.bind("<<Paste>>", lambda ev, i=i: self._paste(i))
@@ -391,18 +318,24 @@ class App(ctk.CTk):
         i18n.init()
         self.title("NSS - Nonna's Secret Sauce")
         self.geometry("1100x700")
-        self.theme = themes.normalize(settings.get("theme"))
-        use_theme(self.theme)
+        self.minsize(560, 520)
         self.configure(fg_color=COLOR_BG)
-        if os.name == "nt":                                # customtkinter resets the icon right after startup
-            self.after(250, lambda: self.iconbitmap(asset("icon.ico")))
+        if os.name == "nt" and not getattr(sys, "frozen", False):
+            try:                                           # started with Python: its own button in the taskbar, not the one of Python
+                import ctypes
+                ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("app.nss.vault")
+            except (AttributeError, OSError):
+                pass
+        set_window_icon(self)
+        self.after(250, lambda: set_window_icon(self))     # customtkinter puts its own right after startup
 
         self.vault = None
         self.rerender = None                               # redraws the current screen after a language change
         self.fails = 0                                     # failed login attempts
         self._busy = False                                 # True while the vault is unlocking (cooking screen)
-        self._menu = self._menu_btn = None                 # the drop-down menu (a frame) while it is open
-        self.bind_all("<Button-1>", self._menu_click, add="+")
+        self._menu = None                                  # the settings page while it is open
+        self.selected = None                               # id of the account whose details are shown
+        self._sizes = None                                 # {id: size of its tile}: decided when the vault opens, so tiles do not move under the mouse
         self.locked_until = 0.0
         self.autolock = settings.get("autolock") if settings.get("autolock") in AUTOLOCK else "5"
         self.leave_lock = settings.get("leave_lock") if settings.get("leave_lock") in LEAVE else "never"
@@ -414,7 +347,7 @@ class App(ctk.CTk):
         self._last_copied = None
         self._rise = None                                  # the rising sauce while it is on screen
         self._logo_lbl = None                              # the big logo of the login screen (the pot that can boil)
-        self.eggs = Eggs(self, jar_image, DISHES, dict(card=COLOR_CARD, text=COLOR_TEXT, text2=COLOR_TEXT_SECONDARY, primary=COLOR_PRIMARY, ui=UI))
+        self.eggs = Eggs(self, dish_image, DISHES, dict(card=COLOR_CARD, text=COLOR_TEXT, text2=COLOR_TEXT_SECONDARY, primary=COLOR_PRIMARY, ui=UI))
         for ev in ("<Motion>", "<Key>", "<Button>"):
             self.bind_all(ev, self._touch, add="+")
         self.after(1000, self._check_idle)
@@ -424,6 +357,10 @@ class App(ctk.CTk):
         if settings.get("browser") is True:
             self.browser_on(quiet=True)
         self._browser_poll()
+        self.drive = DriveSync(lambda: self.vault, self._drive_event, lambda: time.time() - self.last_activity,
+                               lambda: settings.get("drive_auto") is not False)
+        self._new_drive = None                             # a Google account just connected, waiting for the vault it restores
+        self._drive_poll()
         self.source = None                                 # the backup being restored (a copy, see vault.stage_backup), or None
         self.source_name = ""
         self._help_win = None
@@ -448,11 +385,11 @@ class App(ctk.CTk):
         self.last_activity = time.time()
         if kind == "filled":
             self.toast(t("br_filled", b=a[0], s=a[1]))
+            self.after(20, self.used, a[2]["id"], True)    # after the answer has gone: the browser does not wait for the disk
         elif kind == "saved":
             self.refresh()
-            self.backup_now(t("br_saved", d=a[1]))
-            if not self.backup_path():
-                self.toast(t("br_saved", d=a[1]))
+            self.drive.soon()
+            self.toast(t("br_saved", d=a[1]))
         elif kind == "add":
             self.after(50, self.browser_add, a[0])
         elif self._browser_win and self._browser_win.winfo_exists():
@@ -481,12 +418,7 @@ class App(ctk.CTk):
         free = [e for e in self.vault.entries if not e.get("url")]
         if not free:
             return self.entry_dialog(prefill={"site": name, "url": host})
-        win = ctk.CTkToplevel(self)
-        win.title(host)
-        win.geometry("440x520")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+        win = Window(self, host, "440x520")
         ctk.CTkLabel(win, text=host, font=TITLE, text_color=COLOR_TEXT).pack(anchor="w", padx=28, pady=(26, 14))
         ctk.CTkButton(win, text=t("br_new_account"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=42,
                       command=lambda: (win.destroy(), self.entry_dialog(prefill={"site": name, "url": host}))).pack(fill="x", padx=28)
@@ -496,7 +428,7 @@ class App(ctk.CTk):
 
         def link(e):
             e["url"] = host
-            if self.persist(accounts=True):
+            if self.persist():
                 self.refresh()
                 self.toast(t("br_linked", s=e["site"], d=host))
             win.destroy()
@@ -511,15 +443,10 @@ class App(ctk.CTk):
 
     def browser_setup(self):
         """The Settings window: turn the extension on or off, add it to a browser, connect and disconnect browsers."""
-        win = ctk.CTkToplevel(self)
-        win.title(t("br_title"))
-        win.geometry("500x640")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+        win = Window(self, t("br_title"), "500x640")
         ctk.CTkLabel(win, text=t("br_title"), font=TITLE, text_color=COLOR_TEXT).pack(anchor="w", padx=30, pady=(24, 6))
         ctk.CTkLabel(win, text=t("br_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=440, justify="left").pack(anchor="w", padx=30)
-        switch = ctk.CTkSwitch(win, text=t("br_switch"), text_color=COLOR_TEXT, progress_color=BASIL_DEEP, font=(UI, 14, "bold"))
+        switch = ctk.CTkSwitch(win, text=t("br_switch"), text_color=COLOR_TEXT, progress_color=OK, font=(UI, 14, "bold"))
         switch.pack(anchor="w", padx=30, pady=16)
         body = ctk.CTkFrame(win, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=30, pady=(0, 20))
@@ -545,7 +472,7 @@ class App(ctk.CTk):
             if not on:
                 return
             if connected:
-                ctk.CTkLabel(body, text=t("br_connected", b=connected), text_color=BASIL_TEXT, font=(UI, 14, "bold"), wraplength=440,
+                ctk.CTkLabel(body, text=t("br_connected", b=connected), text_color=OK_TEXT, font=(UI, 14, "bold"), wraplength=440,
                              justify="left").pack(anchor="w", pady=4)
             if known and not adding:
                 self.link.cancel_code()
@@ -593,6 +520,178 @@ class App(ctk.CTk):
     def destroy(self):
         self.link.stop()
         super().destroy()
+
+    # ------------------------------------------------------------ Google Drive
+    def _drive_poll(self):
+        self.drive.tick()
+        self.after(500, self._drive_poll)
+
+    def _drive_event(self, changed):
+        """The sync has news: accounts that arrived from another device, or just another state."""
+        if not self.vault or self._busy or self.rerender != self.main_ui:
+            return
+        if changed:
+            self.refresh()
+        self._sub_title()
+        self._redraw_menu()
+
+    def drive_text(self):
+        """How the sync is going, in words."""
+        s = self.drive.status
+        if s != "ok":
+            return t({"off": "gd_working", "other_vault": "gd_other"}.get(s, "gd_" + s))
+        n = int((time.time() - self.drive.last_ok) / 60)
+        return t("gd_ok_min", n=n) if n else t("gd_ok")
+
+    def drive_sign_in(self, then):
+        """Google's page opens in the browser; a small window waits, and then(info) runs with {"token", "account"}."""
+        if not gdrive.client():
+            return messagebox.showinfo(t("gd_title"), t("gd_err_setup"))
+        win = Window(self, t("gd_title"), "440x250")
+        ctk.CTkLabel(win, text=t("gd_wait_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(28, 8))
+        ctk.CTkLabel(win, text=t("gd_wait_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=370).pack(padx=24)
+        box, state = {}, {"stop": False}
+
+        def cancel():
+            state["stop"] = True
+            win.destroy()
+        ctk.CTkButton(win, text=t("cancel"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, height=42, width=200, command=cancel).pack(pady=22)
+        win.protocol("WM_DELETE_WINDOW", cancel)
+        page = t("gd_page")
+
+        def work():
+            try:
+                token = gdrive.sign_in(page, lambda: state["stop"])
+                box["out"] = {"token": token, "account": gdrive.Drive(token).account()}
+            except gdrive.DriveError as e:
+                box["error"] = e.kind
+            except Exception:                                    # no browser, for example
+                box["error"] = "server"
+        threading.Thread(target=work, daemon=True).start()
+
+        def wait():
+            if state["stop"]:
+                return
+            if not win.winfo_exists():                           # NSS locked itself: the answer is not wanted any more
+                state["stop"] = True
+                return
+            if not box:
+                return self.after(150, wait)
+            win.destroy()
+            self.last_activity = time.time()
+            self._browser_show()
+            if "out" in box:
+                then(box["out"])
+            elif box["error"] != "cancelled":
+                messagebox.showerror(t("gd_title"), t("gd_err_" + ("server" if box["error"] == "gone" else box["error"])))
+        wait()
+        self._gd_win = win                                       # for tests
+
+    def drive_connect(self):
+        def then(info):
+            if not self.vault:
+                return
+            self.vault.data["drive"] = info
+            self.drive.reset()
+            if self.persist():
+                self.toast(t("gd_connected"))
+            self._redraw_menu()
+        self.drive_sign_in(then)
+
+    def drive_disconnect(self):
+        win = Window(self, t("gd_title"), "460x330")
+        ctk.CTkLabel(win, text=t("gd_bye_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(26, 8))
+        ctk.CTkLabel(win, text=t("gd_bye_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=390).pack(padx=24)
+
+        def go(delete):
+            win.destroy()
+            try:
+                thread, result = self.drive.disconnect(delete)
+            except OSError as e:
+                return messagebox.showerror(t("error"), t("save_failed", e=e))
+            self._redraw_menu()
+            self._sub_title()
+
+            def done():
+                if thread.is_alive():
+                    return self.after(150, done)
+                self.toast(t("gd_bye_done"))
+                if delete and not result.get("ok"):
+                    messagebox.showwarning(t("gd_title"), t("gd_bye_fail"))
+            done()
+        for text, delete, color in ((t("gd_disconnect"), False, COLOR_PRIMARY), (t("gd_bye_delete"), True, COLOR_BORDER)):
+            ctk.CTkButton(win, text=text, height=42, width=320, fg_color=color, text_color=COLOR_TEXT,
+                          command=lambda d=delete: go(d)).pack(pady=(16 if not delete else 8, 0))
+        self.link_button(win, t("cancel"), win.destroy).pack(pady=10)
+        self._bye_win = (win, go)                                # for tests
+
+    def drive_join(self):
+        """The file on Drive belongs to the vault of another device: its password and its Authenticator open it."""
+        win = Window(self, t("gd_title"), "460x440")
+        ctk.CTkLabel(win, text=t("gd_join_title"), font=TITLE, text_color=COLOR_TEXT, wraplength=400).pack(pady=(24, 8))
+        ctk.CTkLabel(win, text=t("gd_join_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=390).pack(padx=24)
+        pw = self.field(win, t("master_pw"), secret=True)
+        code = CodeBoxes(win, on_enter=lambda: go())
+        code.pack(pady=8)
+        err = ctk.CTkLabel(win, text="", text_color=COLOR_PRIMARY_TEXT)
+        err.pack()
+
+        def go(*_):
+            wait = self.locked_until - time.time()
+            if wait > 0:
+                return err.configure(text=t("wait_msg", s=int(wait) + 1))
+            try:
+                ok = self.drive.join(pw.get(), code.get())
+            except vt.BadCredentials:
+                ok = False
+            except vt.VaultError as e:
+                return err.configure(text=t("err_" + str(e)))
+            except OSError as e:
+                return err.configure(text=t("save_failed", e=e))
+            if not ok:
+                self.fails += 1
+                self.locked_until = time.time() + min(2 ** self.fails, 60)
+                return err.configure(text=t("invalid_creds"))
+            self.fails, self._sizes = 0, None
+            win.destroy()
+            self.refresh()
+            self._redraw_menu()
+            self.toast(t("gd_joined"))
+        pw.bind("<Return>", go)
+        self.main_button(win, t("gd_open"), go).pack(pady=(4, 8))
+        self._join_win = (win, pw, code, go)                     # for tests
+
+    def restore_from_drive(self):
+        """The restore page, with the file taken from Google Drive. If it opens, this computer stays connected."""
+        def then(info):
+            box = {}
+
+            def work():
+                try:
+                    d = gdrive.Drive(info["token"])
+                    f = d.find()
+                    box["out"] = d.read(f["id"]) if f else ""
+                except gdrive.DriveError as e:
+                    box["error"] = e.kind
+            threading.Thread(target=work, daemon=True).start()
+
+            def wait():
+                if not box:
+                    return self.after(100, wait)
+                if "error" in box:
+                    return messagebox.showerror(t("gd_title"), t("gd_err_" + {"offline": "offline", "auth": "auth"}.get(box["error"], "server")))
+                if not box["out"]:
+                    return messagebox.showinfo(t("gd_title"), t("gd_none"))
+                try:
+                    self.source = vt.stage_backup(box["out"])
+                except vt.VaultError as e:
+                    return messagebox.showerror(t("error"), t("err_" + str(e)))
+                except OSError:
+                    return messagebox.showerror(t("error"), t("file_read_err"))
+                self.source_name, self._new_drive = t("gd_title"), info
+                self.show_restore()
+            wait()
+        self.drive_sign_in(then)
 
     # ------------------------------------------------------------------ helpers
     def clear(self, widget=None):
@@ -649,8 +748,8 @@ class App(ctk.CTk):
         self._logo_lbl = logo
         if logo:
             logo.pack(pady=(0, 0))
-        ctk.CTkLabel(f, text="NSS", font=("Sansita", 46, "bold"), text_color=COLOR_TEXT).pack(pady=(0, 0) if logo else (0, 4))
-        ctk.CTkLabel(f, text="Nonna's Secret Sauce", font=("Sansita", 16, "bold"),
+        ctk.CTkLabel(f, text="NSS", font=(UI, 46, "bold"), text_color=COLOR_TEXT).pack(pady=(0, 0) if logo else (0, 4))
+        ctk.CTkLabel(f, text="Nonna's Secret Sauce", font=(UI, 16),
                      text_color=COLOR_PRIMARY_TEXT).pack(pady=(0, 16) if logo else (0, 20))
         if lang:
             self.language_menu(self).place(relx=1.0, x=-20, y=20, anchor="ne")
@@ -672,14 +771,14 @@ class App(ctk.CTk):
     def field(parent, placeholder, secret=False, width=320):
         """A text box. With secret=True it hides the text and has a SHOW / HIDE switch inside it."""
         if not secret:
-            e = ctk.CTkEntry(parent, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_CARD,
-                             border_color=COLOR_BORDER, border_width=1, corner_radius=8)
+            e = ctk.CTkEntry(parent, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_INPUT,
+                             border_color=COLOR_BORDER, border_width=1, corner_radius=14)
             e.pack(pady=8)
             return e
         wrap = ctk.CTkFrame(parent, fg_color="transparent")
         wrap.pack(pady=8)
-        e = ctk.CTkEntry(wrap, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_CARD,
-                         border_color=COLOR_BORDER, border_width=1, corner_radius=8, show="*")
+        e = ctk.CTkEntry(wrap, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_INPUT,
+                         border_color=COLOR_BORDER, border_width=1, corner_radius=14, show="*")
         e.pack()
 
         state = {"hidden": True}                       # we keep our own flag: CTkEntry swaps "show" while its placeholder is visible
@@ -688,8 +787,8 @@ class App(ctk.CTk):
             state["hidden"] = not state["hidden"]
             e.configure(show="*" if state["hidden"] else "")
             eye.configure(text=t("show_pw") if state["hidden"] else t("hide_pw"))
-        eye = ctk.CTkButton(wrap, text=t("show_pw"), width=64, height=28, fg_color=COLOR_CARD, hover=False,
-                            text_color=COLOR_PRIMARY_TEXT, font=(UI, 11, "bold"), command=toggle)
+        eye = ctk.CTkButton(wrap, text=t("show_pw"), width=64, height=28, fg_color=COLOR_INPUT, bg_color=COLOR_INPUT, hover=False,
+                            text_color=COLOR_PRIMARY_TEXT, font=(UI, 13, "bold"), command=toggle)
         eye.place(relx=1.0, x=-6, rely=0.5, anchor="e")
         e.eye, e.state = eye, state                    # handy for the tests
         return e
@@ -713,88 +812,22 @@ class App(ctk.CTk):
         if wipe:
             self.after(CLIPBOARD_SECONDS * 1000, clean)
 
-    def persist(self, accounts=False):
+    def persist(self):
         try:
             self.vault.save()
         except OSError as e:
             messagebox.showerror(t("error"), t("save_failed", e=e))
             return False
-        if accounts:                                       # an account was added, changed or deleted
-            self.backup_now()
+        self.drive.soon()                                  # the other devices get it in a moment
         return True
-
-    # ------------------------------------------------------------ automatic backup
-    @staticmethod
-    def backup_path():
-        p = settings.get("backup_path")
-        return Path(p) if isinstance(p, str) and p else None
-
-    def backup_now(self, message=None):
-        """Writes the encrypted vault.json to the file chosen for the automatic backup (if any) and says so."""
-        path = self.backup_path()
-        if not path or not self.vault:
-            return
-        try:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_name(path.name + ".tmp")
-            tmp.write_text(self.vault.to_text(), "utf-8")
-            os.replace(tmp, path)
-        except OSError as e:
-            return messagebox.showerror(t("backup_title"), t("backup_fail", e=e))
-        self.toast(message or t("backup_toast"))
-
-    def backup_choose(self):
-        start = self.backup_path()
-        path = filedialog.asksaveasfilename(
-            title=t("backup_title"), defaultextension=".json", filetypes=[("JSON", "*.json")],
-            initialdir=str(start.parent) if start else str(Path.home() / "Documents" if (Path.home() / "Documents").is_dir() else Path.home()),
-            initialfile=start.name if start else "NSS-backup.json")
-        if not path:
-            return False
-        if Path(path).resolve() == vt.vault_path().resolve():   # the backup must be another file
-            return False
-        settings.save(backup_path=str(Path(path)))
-        self.backup_now(t("backup_set", f=Path(path).name))       # the first copy is written right away
-        return True
-
-    def backup_setup(self, first_run=False):
-        """The setup step and the Settings row: explains the backup and lets the person choose the file."""
-        win = ctk.CTkToplevel(self)
-        win.title(t("backup_title"))
-        win.geometry("480x400")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
-        on = self.backup_path()
-        ctk.CTkLabel(win, text=t("backup_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(22, 8))
-        ctk.CTkLabel(win, text=t("backup_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=420, justify="center").pack(padx=24)
-        if on:
-            ctk.CTkLabel(win, text=t("st_backup_on", f=str(on)), text_color=COLOR_TEXT, wraplength=420).pack(pady=(10, 0))
-
-        def choose():
-            win.destroy()
-            self.backup_choose()
-            self._redraw_menu()
-
-        def off():
-            settings.save(backup_path="")
-            win.destroy()
-            self.toast(t("backup_off_toast"))
-            self._redraw_menu()
-        ctk.CTkButton(win, text=t("backup_change") if on else t("backup_choose"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
-                      height=42, width=320, command=choose).pack(pady=(18, 6))
-        if on:
-            ctk.CTkButton(win, text=t("backup_off"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, height=38, width=320,
-                          command=off).pack(pady=4)
-        ctk.CTkButton(win, text=t("backup_later") if first_run else t("cancel"), fg_color="transparent", hover=False,
-                      text_color=COLOR_TEXT_SECONDARY, command=win.destroy).pack(pady=6)
-        self._backup_win = win                                   # for tests
-        return win
 
     def _redraw_menu(self):
         body = getattr(self, "_menu_body", None)
         if self._menu is not None and body is not None and body.winfo_exists():
+            top = body._parent_canvas.yview()[0]
             self._fill_settings(body)
+            body.update_idletasks()
+            body._parent_canvas.yview_moveto(top)
 
     # ------------------------------------------------------------------ toasts
     def toast(self, title, countdown=0):
@@ -805,7 +838,7 @@ class App(ctk.CTk):
         box.place(relx=1.0, rely=1.0, x=-30, y=-30, anchor="se")
         row = ctk.CTkFrame(box, fg_color="transparent")
         row.pack(fill="x", padx=14, pady=(12, 6 if countdown else 12))
-        ctk.CTkLabel(row, text="✓", width=28, height=28, corner_radius=14, fg_color=BASIL_DEEP,
+        ctk.CTkLabel(row, text="✓", width=28, height=28, corner_radius=14, fg_color=OK,
                      text_color="#FFFFFF", font=(UI, 14, "bold")).pack(side="left")
         col = ctk.CTkFrame(row, fg_color="transparent")
         col.pack(side="left", padx=10)
@@ -864,7 +897,7 @@ class App(ctk.CTk):
                 left = limit - (time.time() - self.last_activity)
                 return -1.0 if left > RISE_SECONDS + 0.25 else 1 - left / RISE_SECONDS
             self._rise = SauceRise(self, progress, on_full=lambda: self.vault and self.lock(),
-                                   on_gone=self._rise_gone, bg=COLOR_BG[0])
+                                   on_gone=self._rise_gone, bg=COLOR_BG)
         self.after(250, self._check_idle)
 
     def _on_unmap(self, e):
@@ -988,14 +1021,13 @@ class App(ctk.CTk):
             if not self._put_in_place(a):
                 return
             self.close_help()
-            self.vault = a
+            self.vault, self._sizes, self.selected = a, None, None
             self.last_activity = time.time()
             if recovery:
                 messagebox.showinfo(t("recovery_title"), t("recovery_used", n=b))
             self.main_ui()
             if a.new_codes:                              # a vault of NSS 1.0 or 1.1 became the 1.2 format: new codes, shown once
                 codes, a.new_codes = a.new_codes, None
-                self.backup_now()                        # the backup file must not keep the old recovery codes
                 self.show_codes(codes, t("codes_new_title"), t("migr_text"))
             elif self._for_browser:                      # unlocked for the browser: step aside, so the website is in front again
                 self.toast(t("br_back"))
@@ -1030,12 +1062,11 @@ class App(ctk.CTk):
 
     def finish_setup(self, pwd, secret, codes):
         try:
-            self.vault = vt.Vault.create(vt.vault_path(), pwd, secret, codes)
+            self.vault, self._sizes, self.selected = vt.Vault.create(vt.vault_path(), pwd, secret, codes), None, None
         except OSError as e:
             return messagebox.showerror(t("error"), t("create_failed", e=e))
         self.last_activity = time.time()
         self.main_ui()
-        self.after(200, lambda: self.vault and self.backup_setup(first_run=True))
 
     def build_enroll(self, box, on_done):
         """Two steps inside 'box': QR code + code confirmation, then recovery codes.
@@ -1096,97 +1127,172 @@ class App(ctk.CTk):
 
     # --------------------------------------------------------------- main UI
     def main_ui(self):
+        """The logo and the search at the top, the pantry in the middle, three buttons at the bottom."""
         self.rerender = self.main_ui
         self.clear()
-        right = ctk.CTkFrame(self, fg_color="transparent")
-        right.pack(fill="both", expand=True, padx=36, pady=(24, 24))
-        head = ctk.CTkFrame(right, fg_color="transparent")
-        head.pack(fill="x", pady=(0, 18))
-        logo = self.logo(64)
+        nav = ctk.CTkFrame(self, fg_color=COLOR_SIDEBAR, corner_radius=0, height=76)
+        nav.pack(side="bottom", fill="x")
+        ctk.CTkFrame(nav, height=1, fg_color=COLOR_BORDER, corner_radius=0).pack(fill="x")
+        row = ctk.CTkFrame(nav, fg_color="transparent")
+        row.pack(pady=(7, 8))
+        self._nav = {key: self.nav_button(row, *a) for key, *a in (
+            ("home", "pantry", t("nav_pantry"), self.close_menu), ("add", "plus", t("nav_add"), self.entry_dialog),
+            ("settings", "settings", t("settings"), self.open_menu))}
+        page = self._page = ctk.CTkFrame(self, fg_color="transparent")
+        page.pack(fill="both", expand=True, padx=26, pady=(20, 16))
+        head = ctk.CTkFrame(page, fg_color="transparent")
+        head.pack(fill="x", pady=(0, 16))
+        logo = self.logo(54)
         if logo:
-            ctk.CTkLabel(head, image=logo, text="").pack(side="left", padx=(0, 14))
-        greet = ctk.CTkFrame(head, fg_color="transparent")
-        greet.pack(side="left")
-        ctk.CTkLabel(greet, text=greeting(), font=("Sansita", 28, "bold"), text_color=COLOR_TEXT, height=34).pack(anchor="w")
-        self.pantry = ctk.CTkLabel(greet, text="", font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, height=20)
-        self.pantry.pack(anchor="w")
-
-        bar = ctk.CTkFrame(right, fg_color="transparent")
-        bar.pack(fill="x", pady=(0, 6))
-        self.search = ctk.CTkEntry(bar, height=44, placeholder_text=t("search_ph"), border_width=1, corner_radius=8,
-                                   text_color=COLOR_TEXT, fg_color=COLOR_CARD, border_color=COLOR_BORDER)
-        self.search.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(head, image=logo, text="").pack(side="left", padx=(0, 12))
+        names = ctk.CTkFrame(head, fg_color="transparent")
+        names.pack(side="left")
+        ctk.CTkLabel(names, text="NSS", font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=36).pack(anchor="w")
+        self.count = ctk.CTkLabel(names, text="", font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, height=20)
+        self.count.pack(anchor="w")
+        find = ctk.CTkFrame(head, fg_color=COLOR_INPUT, corner_radius=18, height=50, width=400)
+        find.pack(side="right", padx=(16, 0))
+        find.pack_propagate(False)
+        ctk.CTkLabel(find, image=settings_icon("search", 20), text="").pack(side="left", padx=(16, 4))
+        self.search = ctk.CTkEntry(find, placeholder_text=t("search_ph"), border_width=0, fg_color=COLOR_INPUT, text_color=COLOR_TEXT, font=(UI, 15))
+        self.search.pack(side="left", fill="both", expand=True, padx=(0, 12), pady=4)
         self.search.bind("<KeyRelease>", lambda e: self.refresh())
-        # the ⚙ settings button (Lock now is in there), then ADD
-        self._menu_btn = ctk.CTkButton(bar, text="" if settings_icon("settings") else t("menu"), image=settings_icon("settings"), font=(UI, 22), fg_color=COLOR_CARD,
-                                       text_color=COLOR_TEXT, hover_color=COLOR_BORDER, border_width=1,
-                                       border_color=COLOR_BORDER, height=44, width=48, corner_radius=8, command=self.toggle_menu)
-        self._menu_btn.pack(side="right", padx=(10, 0))
-        ctk.CTkButton(bar, text=t("add_account"), font=(UI, 13, "bold"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
-                      height=44, command=self.entry_dialog).pack(side="right", padx=(10, 0))
-        info = ctk.CTkFrame(right, fg_color="transparent")
-        info.pack(fill="x", pady=(0, 8))
-        ctk.CTkLabel(info, text=t("jar_hint"), font=(UI, 12), text_color=COLOR_TEXT_SECONDARY).pack(side="left")
-        self.count = ctk.CTkLabel(info, text="", text_color=COLOR_TEXT_SECONDARY)
-        self.count.pack(side="right")
-        self.scroll = ctk.CTkScrollableFrame(right, fg_color="transparent")
-        self.scroll.pack(fill="both", expand=True)
-        self.refresh()
-
-    # ------------------------------------------------------------ settings (a panel like Android's Settings)
-    def toggle_menu(self):
-        """The ⚙ gear: opens the settings panel on the right of the window, or closes it."""
-        if self._menu is not None:
-            return self.close_menu()
-        self._menu = panel = ctk.CTkFrame(self, width=440, corner_radius=0, fg_color=COLOR_BG, border_width=1,
-                                          border_color=COLOR_BORDER)
-        panel.pack_propagate(False)                            # keep the full 440 px width
-        panel.place(relx=1.0, x=440, y=0, relheight=1.0, anchor="ne")
-        head = ctk.CTkFrame(panel, fg_color=COLOR_SIDEBAR, corner_radius=0, height=64)
-        head.pack(fill="x")
-        ctk.CTkButton(head, text="←", width=44, height=44, corner_radius=22, font=(UI, 22), fg_color="transparent",
-                      hover_color=COLOR_BORDER, text_color=COLOR_TEXT, command=self.close_menu).pack(side="left", padx=(10, 4), pady=10)
-        ctk.CTkLabel(head, text=t("settings"), font=TITLE, text_color=COLOR_TEXT).pack(side="left")
-        body = ctk.CTkScrollableFrame(panel, fg_color="transparent", corner_radius=0)
+        self.search.bind("<Escape>", lambda e: (self.search.delete(0, "end"), self.refresh()))
+        body = ctk.CTkFrame(page, fg_color="transparent")
         body.pack(fill="both", expand=True)
+        body.bind("<Configure>", lambda ev: ev.width != self._body_width and self._resized(ev.width))
+        self._body, self._body_width = body, 0
+        self.panel = ctk.CTkFrame(body, width=PANEL_WIDTH, corner_radius=26)
+        self.panel.pack_propagate(False)
+        self.pantry = ctk.CTkFrame(body, fg_color="transparent")
+        self.pantry.pack(side="left", fill="both", expand=True)
+        self.tiles = Tiles(self.pantry, self.select, UI)
+        self.refresh()
+        self._nav_mark()
+
+    def _resized(self, width):
+        narrow, self._body_width = self._narrow(), width
+        if self._narrow() != narrow:
+            self.show_panel()
+
+    def _narrow(self):
+        """In a narrow window the details take the place of the pantry instead of standing next to it."""
+        return self._body_width < 840 * self._get_window_scaling()
+
+    def nav_button(self, parent, icon, text, command):
+        b = ctk.CTkFrame(parent, fg_color="transparent", cursor="hand2")
+        b.pack(side="left", padx=22)
+        pill = ctk.CTkButton(b, text="", image=settings_icon(icon, 26), width=68, height=36, corner_radius=18, command=command,
+                             fg_color=COLOR_PRIMARY if icon == "plus" else "transparent", hover_color=COLOR_PRIMARY_HOVER if icon == "plus" else COLOR_BORDER)
+        pill.pack()
+        label = ctk.CTkLabel(b, text=text, font=(UI, 13), text_color=COLOR_TEXT, height=18, width=96)
+        label.pack(pady=(2, 0))
+        label.bind("<Button-1>", lambda ev: command())
+        pill.title = text                                      # for tests
+        return pill
+
+    def _nav_mark(self):
+        for key, on in (("home", self._menu is None), ("settings", self._menu is not None)):
+            self._nav[key].configure(fg_color=COLOR_BORDER if on else "transparent")
+
+    # ------------------------------------------------------------ settings (a page in place of the pantry)
+    def open_menu(self):
+        if self._menu is not None or not self.vault:
+            return
+        self._menu = page = ctk.CTkFrame(self, fg_color=COLOR_BG, corner_radius=0)
+        page.place(in_=self._page, x=0, y=0, relwidth=1, relheight=1)
+        ctk.CTkLabel(page, text=t("settings"), font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=54).pack(anchor="w", padx=6)
+        body = ctk.CTkScrollableFrame(page, fg_color="transparent", corner_radius=0)
+        body.pack(fill="both", expand=True, pady=(8, 0))
         self._menu_body = body
         self._fill_settings(body)
-        panel.lift()
-        self._slide(panel, 440)
+        page.lift()
+        self._nav_mark()
 
-    def _slide(self, panel, x):
-        """Slides the panel in from the right."""
-        if not panel.winfo_exists():
-            return
-        x = max(0, int(x * 0.55) - 2)
-        panel.place_configure(x=x)
-        if x > 0:
-            self.after(16, self._slide, panel, x)
+    def toggle_menu(self):
+        self.close_menu() if self._menu is not None else self.open_menu()
+
+    @staticmethod
+    def switch(parent, on, command):
+        s = ctk.CTkSwitch(parent, text="", width=52, height=30, switch_width=52, switch_height=28, progress_color=COLOR_PRIMARY, fg_color="#5A5A57",
+                          button_color="#FFFFFF", button_hover_color="#FFFFFF", command=command)
+        if on:
+            s.select()
+        return s
+
+    def _drive_card(self, body):
+        """Google Drive: connect, how the sync is going, disconnect."""
+        card = self._gd_card = ctk.CTkFrame(body, fg_color=look.mix(look.BAR, look.GREEN, .45) if self.drive.info else COLOR_SIDEBAR, corner_radius=24)
+        card.pack(fill="x")
+        top = ctk.CTkFrame(card, fg_color="transparent")
+        top.pack(fill="x", padx=20, pady=(16, 6))
+        ctk.CTkLabel(top, image=settings_icon("cloud", 30), text="").pack(side="left", padx=(0, 14))
+        names = ctk.CTkFrame(top, fg_color="transparent")
+        names.pack(side="left", fill="x", expand=True)
+        ctk.CTkLabel(names, text=t("gd_title"), font=(UI, 18, "bold"), text_color=COLOR_TEXT, anchor="w", height=24).pack(fill="x")
+        info = self.drive.info
+        if info.get("account"):
+            ctk.CTkLabel(names, text=info["account"], font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, anchor="w", height=18).pack(fill="x")
+        self._gd_status = ctk.CTkLabel(card, text=self.drive_text() if info else t("gd_text"), font=(UI, 14), text_color=COLOR_TEXT, anchor="w", justify="left",
+                                       wraplength=620)
+        self._gd_status.pack(fill="x", padx=20, pady=(0, 12))
+        buttons = ctk.CTkFrame(card, fg_color="transparent")
+
+        def button(text, command, red=False):
+            ctk.CTkButton(buttons, text=text, height=42, font=(UI, 14, "bold"), command=command, text_color=COLOR_ON_PRIMARY if red else COLOR_TEXT,
+                          fg_color=COLOR_PRIMARY if red else COLOR_BORDER, hover_color=COLOR_PRIMARY_HOVER if red else "#4A4A48").pack(side="left", padx=(0, 10))
+        if not info:
+            button(t("gd_connect"), self.drive_connect, True)
+        else:
+            auto = settings.get("drive_auto") is not False
+            row = ctk.CTkFrame(card, fg_color="transparent")
+            row.pack(fill="x", padx=20, pady=(0, 10))
+            text = ctk.CTkFrame(row, fg_color="transparent")
+            text.pack(side="left", fill="x", expand=True)
+            ctk.CTkLabel(text, text=t("gd_auto"), font=(UI, 15, "bold"), text_color=COLOR_TEXT, anchor="w", height=22).pack(fill="x")
+            ctk.CTkLabel(text, text=t("gd_auto_sub"), font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, anchor="w", height=18).pack(fill="x")
+            self.switch(row, auto, lambda: (settings.save(drive_auto=not auto), self.drive.soon(), self._redraw_menu())).pack(side="right")
+            if self.drive.status == "auth":
+                button(t("gd_reconnect"), self.drive_connect, True)
+            elif self.drive.status == "other_vault":
+                button(t("gd_open"), self.drive_join, True)
+            elif not auto:
+                button(t("gd_now"), self.drive.sync_now, True)
+            button(t("gd_disconnect"), self.drive_disconnect)
+        buttons.pack(anchor="w", padx=20, pady=(0, 18))
 
     def _fill_settings(self, body):
         for w in body.winfo_children():
             w.destroy()
 
-        def section(title):
-            ctk.CTkLabel(body, text=title, font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, anchor="w").pack(fill="x", padx=(24, 10), pady=(20, 2))
+        box = {}
 
-        def row(icon, title, sub, command):
-            r = ctk.CTkFrame(body, fg_color="transparent", corner_radius=0, height=66, cursor="hand2")
-            r.pack(fill="x")
+        def section(title):
+            ctk.CTkLabel(body, text=title, font=(UI, 15, "bold"), text_color=COLOR_TEXT, anchor="w").pack(fill="x", padx=(6, 10), pady=(22, 8))
+            box["now"] = ctk.CTkFrame(body, fg_color=COLOR_SIDEBAR, corner_radius=24)
+            box["now"].pack(fill="x")
+            ctk.CTkFrame(box["now"], height=8, fg_color="transparent").pack()
+
+        def row(icon, title, sub, command, on=None):
+            r = ctk.CTkFrame(box["now"], fg_color="transparent", corner_radius=16, height=66, cursor="hand2")
+            r.pack(fill="x", padx=8, pady=(0, 8))
             img = settings_icon(icon)
             parts = [ctk.CTkLabel(r, image=img, text="", width=40) if img else ctk.CTkLabel(r, text="", width=40)]
-            parts[0].pack(side="left", padx=(20, 14), pady=12)
+            parts[0].pack(side="left", padx=(12, 12), pady=10)
             text = ctk.CTkFrame(r, fg_color="transparent")
             text.pack(side="left", fill="x", expand=True)
             parts += [ctk.CTkLabel(text, text=title, font=(UI, 15, "bold"), text_color=COLOR_TEXT, anchor="w", height=22),
                       ctk.CTkLabel(text, text=sub, font=(UI, 12), text_color=COLOR_TEXT_SECONDARY, anchor="w", height=18)]
             parts[1].pack(fill="x")
             parts[2].pack(fill="x")
-            chev = ctk.CTkLabel(r, text="›", font=(UI, 24), text_color=COLOR_TEXT_SECONDARY, width=24)
-            chev.pack(side="right", padx=(6, 18))
-            for w in [r, text, chev] + parts:
+            if on is None:
+                chev = ctk.CTkLabel(r, text="›", font=(UI, 24), text_color=COLOR_TEXT_SECONDARY, width=24)
+            else:
+                chev = self.switch(r, on, command)
+            chev.pack(side="right", padx=(6, 14))
+            for w in [r, text] + parts + ([chev] if on is None else []):
                 w.bind("<Button-1>", lambda ev: command())
-                w.bind("<Enter>", lambda ev: r.configure(fg_color=COLOR_CARD))
+                w.bind("<Enter>", lambda ev: r.configure(fg_color=COLOR_INPUT))
                 w.bind("<Leave>", lambda ev: r.configure(fg_color="transparent"))
             r.title = title                                   # for tests
             r.command = command
@@ -1195,10 +1301,10 @@ class App(ctk.CTk):
         def redraw(fn):
             def run():
                 fn()
-                if self._menu is not None and body.winfo_exists():
-                    self._fill_settings(body)
+                self._redraw_menu()
             return run
 
+        self._drive_card(body)
         section(t("sec_security"))
         row("lock", t("lock_now"), t("lock_now_sub"), lambda: (self.close_menu(), self.lock()))
         row("autolock", t("autolock"), t("al_" + self.autolock), redraw(lambda: self._choose(
@@ -1215,11 +1321,8 @@ class App(ctk.CTk):
         section(t("sec_look"))
         row("language", t("st_lang"), LANGUAGES[i18n.get_lang()], redraw(lambda: self._choose(
             t("st_lang"), list(LANGUAGES.items()), i18n.get_lang(), self.set_language)))
-        row("theme", t("st_theme"), t("theme_" + self.theme), redraw(lambda: self._choose(
-            t("st_theme"), [(m, t("theme_" + m)) for m in THEMES], self.theme, self.change_theme, swatch)))
+        row("grow", t("st_grow"), t("st_grow_sub"), redraw(self.change_grow), settings.get("grow") is not False)
         section(t("sec_data"))
-        bp = self.backup_path()
-        row("backup", t("st_backup"), t("st_backup_on", f=bp.name) if bp else t("st_backup_off"), self.backup_setup)
         row("export", t("st_export"), t("st_export_sub"), self.export_vault)
         row("import", t("st_import"), t("st_import_sub"), self.show_restore)
         section(t("sec_reset"))
@@ -1230,17 +1333,12 @@ class App(ctk.CTk):
         logo = self.logo(48)
         if logo:
             ctk.CTkLabel(foot, image=logo, text="").pack()
-        ctk.CTkLabel(foot, text=f"NSS · Nonna's Secret Sauce · {APP_VERSION}", font=(UI, 11),
+        ctk.CTkLabel(foot, text=f"NSS · Nonna's Secret Sauce · {APP_VERSION}", font=(UI, 12),
                      text_color=COLOR_TEXT_SECONDARY).pack(pady=(6, 0))
 
-    def _choose(self, title, options, current, apply, picture=None):
-        """Android-style list of choices with radio buttons (a small modal window). picture(value) draws a preview next to a choice."""
-        win = ctk.CTkToplevel(self)
-        win.title(title)
-        win.geometry(f"{400 if picture else 340}x{110 + (46 if picture else 48) * len(options)}")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+    def _choose(self, title, options, current, apply):
+        """Android-style list of choices with radio buttons (a small modal window)."""
+        win = Window(self, title, f"360x{124 + 48 * len(options)}")
         ctk.CTkLabel(win, text=title, font=TITLE, text_color=COLOR_TEXT).pack(pady=(18, 8))
         choice = ctk.StringVar(value=current)
 
@@ -1253,10 +1351,6 @@ class App(ctk.CTk):
             line.pack(fill="x", padx=34, pady=9)
             ctk.CTkRadioButton(line, text=label, value=value, variable=choice, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY,
                                text_color=COLOR_TEXT, font=(UI, 14), command=lambda v=value: pick(v)).pack(side="left")
-            if picture:
-                p = ctk.CTkLabel(line, image=picture(value), text="", height=24, cursor="hand2")
-                p.pack(side="right")
-                p.bind("<Button-1>", lambda ev, v=value: pick(v))
         ctk.CTkButton(win, text=t("cancel"), fg_color="transparent", hover=False, text_color=COLOR_TEXT_SECONDARY,
                       command=win.destroy).pack(pady=(8, 0))
         self._chooser = win
@@ -1274,17 +1368,8 @@ class App(ctk.CTk):
             except TclError:
                 pass
         self._menu = None
-
-    def _menu_click(self, event):
-        """A click outside the settings panel closes it (clicks inside it, on its button or in a dialog are left alone)."""
-        if self._menu is None:
-            return
-        path = str(event.widget)
-        if not path.startswith(str(self)) or ".!ctktoplevel" in path:
-            return
-        if path.startswith(str(self._menu)) or (self._menu_btn is not None and path.startswith(str(self._menu_btn))):
-            return
-        self.close_menu()
+        if self.rerender == self.main_ui:
+            self._nav_mark()
 
     # ------------------------------------------------------------ export (same as the phone app)
     def export_vault(self):
@@ -1298,20 +1383,10 @@ class App(ctk.CTk):
             return messagebox.showerror(t("error"), t("save_failed", e=e))
         self.toast(t("toast_saved"))
 
-    def change_theme(self, name):
-        """One of the THEMES. The screen is drawn again in the new colors; the settings panel stays open."""
-        self.theme = themes.normalize(name)
-        settings.save(theme=self.theme)
-        panel = self._menu is not None
-        self._apply_theme()
-        if self.rerender:
-            self.rerender()
-        if panel:
-            self.toggle_menu()
-
-    def _apply_theme(self):
-        use_theme(self.theme)
-        self.configure(fg_color=COLOR_BG)
+    def change_grow(self):
+        settings.save(grow=settings.get("grow") is False)
+        self._sizes = None
+        self.refresh()
 
     def change_autolock(self, key):
         if key == "off" and self.autolock != "off" and not messagebox.askyesno(t("al_off_title"), t("al_off_text"), icon="warning", default="no"):
@@ -1319,159 +1394,236 @@ class App(ctk.CTk):
         self.autolock = key
         settings.save(autolock=key)
 
+    # ------------------------------------------------------------ the pantry
+    def _ranked(self, entries):
+        """[(entry, size)] from the most used down. The sizes are the ones decided when the vault was opened; new accounts start small."""
+        if self._sizes is None or any(s for i, s in self._sizes.items() if i not in {e["id"] for e in self.vault.entries}):
+            self._sizes = {self.vault.entries[i]["id"]: size for i, size in sync.ranking(self.vault.entries, settings.get("grow") is not False)}
+        place = {i: n for n, i in enumerate(self._sizes)}
+        return sorted(((e, self._sizes.get(e["id"], 0)) for e in entries), key=lambda x: place.get(x[0]["id"], len(place)))
+
+    def _sub_title(self):
+        n = len(self.vault.entries)
+        text = t("count_1") if n == 1 else t("count_n", n=n)
+        self.count.configure(text=t("sub_synced", a=text) if self.drive.info and self.drive.status == "ok" else text)
+
     def refresh(self):
-        """Redraws the jar shelf (after a search, an edit or a delete)."""
-        self.clear(self.scroll)
-        query = self.search.get().strip().lower()
-        shown = [(i, e) for i, e in enumerate(self.vault.entries)
-                 if query in e["site"].lower() or query in e["user"].lower() or query in e.get("url", "")]
-        n_all = len(self.vault.entries)
-        self.pantry.configure(text=t("pantry_1") if n_all == 1 else t("pantry_n", n=n_all))
-        self.count.configure(text=t("count_1") if len(shown) == 1 else t("count_n", n=len(shown)))
-        if not self.vault.entries:
-            return self.empty_state()
-        extra = self.eggs.recipe_card(self.scroll, query)
-        if not shown and not extra:
-            ctk.CTkLabel(self.scroll, text=t("no_results"), text_color=COLOR_TEXT_SECONDARY).pack(pady=60)
-        for col in range(JARS_PER_ROW):
-            self.scroll.grid_columnconfigure(col, weight=1)
-        if extra:
-            extra.grid(row=0, column=0, columnspan=JARS_PER_ROW, sticky="ew", padx=4, pady=(4, 10))
-        top = 2 if extra else 0
-        for n, (i, e) in enumerate(shown):
-            row, col = divmod(n, JARS_PER_ROW)
-            self.jar(i, e).grid(row=top + row * 2, column=col, padx=4, pady=(6, 0))
-            last_in_row = col == JARS_PER_ROW - 1 or n == len(shown) - 1
-            if last_in_row:                                      # the wooden shelf under each row of jars
-                shelf = ctk.CTkFrame(self.scroll, height=6, corner_radius=2, fg_color=COLOR_SHELF)
-                shelf.grid(row=top + row * 2 + 1, column=0, columnspan=JARS_PER_ROW, sticky="ew", padx=2, pady=(0, 18))
+        """Draws the pantry again (after a search, an edit, a delete, or news from another device)."""
+        if not self.vault or self.rerender != self.main_ui:
+            return
+        for w in self.pantry.winfo_children():
+            if w is not self.tiles:
+                w.destroy()
+        self.tiles.pack_forget()
+        query, entries = self.search.get().strip().lower(), self.vault.entries
+        self.shown = [e for e in entries if query in e["site"].lower() or query in e["user"].lower() or query in e.get("url", "")]
+        self._sub_title()
+        extra = None
+        if query:
+            holder = ctk.CTkScrollableFrame(self.pantry, fg_color="transparent")
+            extra = self.eggs.recipe_card(holder, query)
+            if extra:
+                extra.pack(fill="x")
+                holder.pack(fill="both", expand=True)
+            else:
+                holder.destroy()
+        if not entries and not extra:
+            self.empty_state()
+        elif self.shown and not extra:
+            items = self._ranked(self.shown)
+            self.tiles.pack(fill="both", expand=True)
+            self.update_idletasks()
+            self.tiles.show([(e, 0) for e, _ in items] if query else items, self.selected)
+        elif not extra:
+            ctk.CTkLabel(self.pantry, text=t("no_results"), text_color=COLOR_TEXT_SECONDARY).pack(pady=60)
+        self.show_panel()
 
     def empty_state(self):
-        box = ctk.CTkFrame(self.scroll, fg_color="transparent")
-        box.pack(pady=110)
-        logo = self.logo(96)
-        if logo:
-            ctk.CTkLabel(box, image=logo, text="").pack()
+        box = ctk.CTkFrame(self.pantry, fg_color="transparent")
+        box.place(relx=.5, rely=.45, anchor="center")
+        ctk.CTkLabel(box, image=ctk.CTkImage(look.pasta_image("farfalle", sync.COLORS[3], 288), size=(140, 140)), text="").pack()
         ctk.CTkLabel(box, text=t("empty_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(10, 4))
         ctk.CTkLabel(box, text=t("empty_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=340).pack()
         ctk.CTkButton(box, text=t("add_first"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=48,
                       font=(UI, 14, "bold"), command=self.entry_dialog).pack(pady=20)
 
-    def jar(self, i, e):
-        """One account as a jar on the shelf. Clicking it opens the actions sheet."""
-        name = e["site"] if len(e["site"]) <= 16 else e["site"][:15] + "…"
-        img = jar_image(e["site"], e.get("logo"), e.get("dish"))
-        button = ctk.CTkButton(self.scroll, image=ctk.CTkImage(img, size=img.size), text=name, compound="top",
-                               width=150, height=190, fg_color="transparent", hover_color=COLOR_CARD,
-                               text_color=COLOR_TEXT, font=(UI, 13, "bold"),
-                               command=lambda idx=i: self.jar_sheet(idx))
-        return button
+    def entry(self, entry_id):
+        return next((e for e in self.vault.entries if e["id"] == entry_id), None) if self.vault else None
 
-    def jar_sheet(self, i):
-        """Small window with everything you can do with one account."""
-        e = self.vault.entries[i]
-        win = ctk.CTkToplevel(self)
-        win.title(e["site"])
-        win.geometry("360x430")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
-        img = jar_image(e["site"], e.get("logo"), e.get("dish"))
-        ctk.CTkLabel(win, image=ctk.CTkImage(img, size=(72, 90)), text="").pack(pady=(18, 4))
-        ctk.CTkLabel(win, text=e["site"], font=TITLE, text_color=COLOR_TEXT).pack()
-        ctk.CTkLabel(win, text=e["user"], font=(UI, 12), text_color=COLOR_TEXT_SECONDARY).pack(pady=(0, 2 if e.get("url") else 14))
-        if e.get("url"):
-            ctk.CTkLabel(win, text=e["url"], font=(UI, 11), text_color=COLOR_TEXT_SECONDARY).pack(pady=(0, 12))
+    def select(self, entry_id):
+        """A click on a tile: its details appear on the right; a second click closes them."""
+        self.selected = None if entry_id == self.selected else entry_id
+        self.show_panel()
+        self.tiles.selected = self.selected
+        self.update_idletasks()
+        self.tiles.draw()
 
-        def then(action):
-            def run():
-                win.destroy()
-                action()
-            return run
-        ctk.CTkButton(win, text=t("sheet_pw"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=42, width=260,
-                      command=then(lambda: self.copy(e["pass"], "toast_pw"))).pack(pady=4)
-        ctk.CTkButton(win, text=t("sheet_user"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, height=38, width=260,
-                      command=then(lambda: self.copy(e["user"], "toast_user", wipe=False))).pack(pady=4)
-        ctk.CTkButton(win, text=t("edit_btn"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, height=38, width=260,
-                      command=then(lambda: self.entry_dialog(i))).pack(pady=4)
-        ctk.CTkButton(win, text=t("delete_btn"), fg_color="#401010", hover_color="#D32F2F", text_color="#FFFFFF",
-                      height=38, width=260, command=then(lambda: self.delete_entry(i))).pack(pady=4)
-        ctk.CTkButton(win, text=t("close_btn"), fg_color="transparent", hover=False, text_color=COLOR_TEXT_SECONDARY,
-                      height=28, command=win.destroy).pack(pady=(6, 0))
+    @staticmethod
+    def use_line(e):
+        n, by_nss = sync.uses(e), sync.fills(e)
+        text = t("used_0") if not n else t("used_1") if n == 1 else t("used_n", n=n)
+        return t("used_fill", a=text, n=by_nss) if by_nss else text
+
+    def show_panel(self):
+        """Everything you can do with the chosen account."""
+        p, e = self.panel, self.entry(self.selected)
+        for w in p.winfo_children():
+            w.destroy()
+        if e is None or e not in self.shown:
+            p.pack_forget()
+            if not self.pantry.winfo_manager():
+                self.pantry.pack(side="left", fill="both", expand=True)
+            return
+        tint = look.tint(look.color_of(e))
+        p.configure(fg_color=tint)
+        p.pack_forget()
+        if self._narrow():
+            self.pantry.pack_forget()
+            p.pack(fill="both", expand=True)
+        else:
+            p.pack(side="right", fill="y", padx=(14, 0))
+            self.pantry.pack(side="left", fill="both", expand=True, after=p)
+        ctk.CTkButton(p, text="✕", width=40, height=40, corner_radius=20, fg_color=tint, hover_color=look.tint(look.color_of(e), True), text_color=COLOR_TEXT,
+                      font=(UI, 16), command=lambda: self.select(e["id"])).place(relx=1.0, x=-12, y=12, anchor="ne")
+        foot = ctk.CTkFrame(p, fg_color="transparent")
+        foot.pack(side="bottom", fill="x", padx=24, pady=(0, 18))
+        ctk.CTkButton(foot, text=t("sheet_pw"), height=52, corner_radius=18, font=(UI, 16, "bold"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER,
+                      text_color=COLOR_ON_PRIMARY, command=lambda: self.copy_password(e["id"])).pack(fill="x")
+        row = ctk.CTkFrame(foot, fg_color="transparent")
+        row.pack(fill="x", pady=(10, 0))
+        row.grid_columnconfigure((0, 1), weight=1, uniform="b")
+        soft = look.mix(tint, "#FFFFFF", .12)
+        ctk.CTkButton(row, text=t("edit_btn"), height=44, corner_radius=16, fg_color=soft, hover_color=look.mix(tint, "#FFFFFF", .2), text_color=COLOR_TEXT, font=(UI, 14, "bold"),
+                      command=lambda: self.entry_dialog(e["id"])).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        ctk.CTkButton(row, text=t("delete_btn"), height=44, corner_radius=16, fg_color=soft, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_TEXT, font=(UI, 14, "bold"),
+                      command=lambda: self.delete_entry(e["id"])).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        body = ctk.CTkFrame(p, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=24, pady=(26, 6))
+        ctk.CTkLabel(body, image=ctk.CTkImage(look.picture(e, 288), size=(150, 150)), text="").pack(anchor="w")
+        ctk.CTkLabel(body, text=e["site"] if len(e["site"]) <= 60 else e["site"][:59] + "…", font=(UI, 28, "bold"), text_color=COLOR_TEXT, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w", pady=(8, 2))
+        ctk.CTkLabel(body, text=self.use_line(e), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w")
+
+        def line(label, value, command):
+            ctk.CTkLabel(body, text=label, font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, height=18).pack(anchor="w", pady=(14, 0))
+            b = ctk.CTkButton(body, text=value if len(value) <= 26 else value[:25] + "…", fg_color=tint, hover_color=soft, text_color=COLOR_TEXT, font=(UI, 16), anchor="w", height=32,
+                              corner_radius=0, command=command)
+            b.pack(fill="x", padx=(0, 0))
+            return b
+        if e["user"]:
+            line("Username", e["user"], lambda: self.copy(e["user"], "toast_user", wipe=False))
+        hidden = "•" * 12
+        pw = line(t("password"), hidden, lambda: self.copy_password(e["id"]))
+        eye = ctk.CTkButton(body, text=t("show_pw"), width=70, height=28, fg_color=tint, hover_color=soft, text_color=COLOR_PRIMARY_TEXT, font=(UI, 14, "bold"))
+
+        def toggle():
+            show = eye.cget("text") == t("show_pw")
+            text = e["pass"] if len(e["pass"]) <= 60 else e["pass"][:59] + "…"
+            pw.configure(text=text if show else hidden)
+            pw._text_label.configure(wraplength=int((PANEL_WIDTH - 130) * self._get_window_scaling()), justify="left") if pw._text_label else None
+            eye.configure(text=t("hide_pw") if show else t("show_pw"))
+        eye.configure(command=toggle)
+        eye.place(in_=pw, relx=1.0, rely=.5, anchor="e")
+        self._panel_pw, self._panel_eye = pw, eye                 # for tests
 
     def copy(self, text, title_key, wipe=True):
         self.to_clipboard(text, wipe)
         self.toast(t(title_key), countdown=CLIPBOARD_SECONDS if wipe else 0)
 
-    def delete_entry(self, index):
-        if messagebox.askyesno(t("delete_title"), t("delete_msg")):
-            self.vault.entries.pop(index)
-            self.persist(accounts=True)
+    def copy_password(self, entry_id):
+        e = self.entry(entry_id)
+        if e:
+            self.copy(e["pass"], "toast_pw")
+            self.used(entry_id)
+
+    def used(self, entry_id, by_browser=False):
+        """Counts one use. Each computer or phone counts its own; the sizes of the tiles change at the next unlock."""
+        e = self.entry(entry_id)
+        if not e:
+            return
+        device = settings.get("device")
+        if not (isinstance(device, str) and 8 <= len(device) <= 32):
+            device = secrets.token_hex(8)
+            settings.save(device=device)
+        sync.count_use(e, device, by_browser)
+        self.persist()
+        if entry_id == self.selected and self.rerender == self.main_ui:
+            self.show_panel()
+
+    def delete_entry(self, entry_id):
+        if messagebox.askyesno(t("delete_title"), t("delete_msg")) and self.entry(entry_id):
+            self.vault.entries.remove(self.entry(entry_id))
+            self.persist()
             self.refresh()
 
-    def entry_dialog(self, edit_index=None, prefill=None):
-        win = ctk.CTkToplevel(self)
-        win.title(t("dlg_title"))
-        win.geometry("580x700")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
-        outer, win = win, ctk.CTkScrollableFrame(win, fg_color="transparent")
+    def entry_dialog(self, edit_id=None, prefill=None):
+        """A new account, or the one with this id."""
+        outer = Window(self, t("dlg_title"), "600x740")
+        old = self.entry(edit_id) or {}
+        others = [e for e in self.vault.entries if e["id"] != edit_id]
+        look_ = {"pasta": old.get("pasta") or sync.least_used([e["pasta"] for e in others], sync.PASTA),
+                 "color": old.get("color", sync.least_used([e["color"] for e in others], range(len(sync.COLORS)))), "logo": old.get("logo")}
+        foot = ctk.CTkFrame(outer, fg_color=COLOR_SIDEBAR, corner_radius=0)
+        foot.pack(side="bottom", fill="x")
+        win = ctk.CTkScrollableFrame(outer, fg_color="transparent")
         win.pack(fill="both", expand=True)
 
-        ctk.CTkLabel(win, text=t("enter_details" if edit_index is None else "edit_details"), font=TITLE, text_color=COLOR_TEXT).pack(anchor="w", padx=34, pady=(16, 10))
-        s_e = self.field(win, t("site_name"), width=480)
-        w_e = self.field(win, t("site_web"), width=480)
-        u_e = self.field(win, t("user_email"), width=480)
-        p_e = self.field(win, t("password"), width=480)
+        head = ctk.CTkFrame(win, fg_color="transparent")
+        head.pack(fill="x", padx=34, pady=(14, 8))
+        preview = ctk.CTkLabel(head, text="", width=76, height=76, corner_radius=22)
+        preview.pack(side="left")
+        ctk.CTkLabel(head, text=t("edit_details" if old else "enter_details"), font=TITLE, text_color=COLOR_TEXT).pack(side="left", padx=16)
+        s_e = self.field(win, t("site_name"), width=500)
+        w_e = self.field(win, t("site_web"), width=500)
+        u_e = self.field(win, t("user_email"), width=500)
+        p_e = self.field(win, t("password"), width=500)
         ctk.CTkButton(win, text=t("generate"), fg_color="transparent", hover_color=COLOR_BORDER, text_color=COLOR_PRIMARY_TEXT, height=32,
                       command=lambda: (p_e.delete(0, "end"), p_e.insert(0, vt.generate_password()))).pack(anchor="e", padx=34)
-        logo = {"b64": None}
-        dish = {"id": "sugo"}
-        old = self.vault.entries[edit_index] if edit_index is not None else {}
-        if old.get("dish") in DISHES:
-            dish["id"] = old["dish"]
-        # what's in the jar: same choices as the phone app
-        ctk.CTkLabel(win, text=t("dish_title"), font=(UI, 13), text_color=COLOR_TEXT_SECONDARY).pack(pady=(8, 4))
-        grid = ctk.CTkFrame(win, fg_color="transparent")
-        grid.pack()
-        opts = {}
-
-        def mark():
-            for key, b in opts.items():
-                b.configure(border_color=BASIL if key == dish["id"] else COLOR_BORDER, border_width=2 if key == dish["id"] else 1)
-        for n, key in enumerate(DISHES):
-            mini = jar_image("", None, key)
-            b = ctk.CTkButton(grid, text=t("dish_" + key), image=ctk.CTkImage(mini, size=(40, 50)), compound="top",
-                              width=92, height=86, fg_color=COLOR_CARD, hover_color=COLOR_BORDER, text_color=COLOR_TEXT,
-                              border_width=1, border_color=COLOR_BORDER, font=(UI, 11),
-                              command=lambda k=key: (dish.update(id=k), mark()))
-            b.grid(row=n // 5, column=n % 5, padx=3, pady=3)
-            opts[key] = b
-        mark()
-        self._dish_buttons = opts                                # for tests
-        icon_row = ctk.CTkFrame(win, fg_color="transparent")
-        icon_row.pack(fill="x", padx=34, pady=(12, 0))
-        status = ctk.CTkLabel(icon_row, text=t("no_logo"), text_color=COLOR_TEXT_SECONDARY)
-        status.pack(side="left")
-
-        if edit_index is not None:
-            d = self.vault.entries[edit_index]
-            s_e.insert(0, d["site"])
-            if d.get("url"):
-                w_e.insert(0, d["url"])
-            u_e.insert(0, d["user"])
-            p_e.insert(0, d["pass"])
-            logo["b64"] = d.get("logo")
-            if logo["b64"]:
-                status.configure(text=t("logo_ok"), text_color=BASIL)
-
-        elif prefill:
+        for box, value in ((s_e, old.get("site")), (w_e, old.get("url")), (u_e, old.get("user")), (p_e, old.get("pass"))):
+            if value:
+                box.insert(0, value)
+        if prefill:
             s_e.insert(0, prefill["site"])
             w_e.insert(0, prefill["url"])
 
+        def title(text):
+            ctk.CTkLabel(win, text=text, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(anchor="w", padx=36, pady=(16, 8))
+        title(t("pasta_title"))
+        grid = ctk.CTkFrame(win, fg_color="transparent")
+        grid.pack()
+        shapes, colors = {}, {}
+
+        def mark():
+            color = sync.COLORS[look_["color"]]
+            for key, b in shapes.items():
+                on = key == look_["pasta"]
+                b.configure(image=ctk.CTkImage(look.pasta_image(key, color, 120), size=(58, 58)), fg_color=COLOR_BORDER if on else COLOR_SIDEBAR,
+                            border_color=COLOR_TEXT if on else COLOR_SIDEBAR)
+            for n, b in colors.items():
+                b.configure(border_color=COLOR_TEXT if n == look_["color"] else COLOR_BG)
+            preview.configure(fg_color=look.tint(color), image=ctk.CTkImage(look.picture(look_, 120), size=(58, 58)))
+        for n, key in enumerate(sync.PASTA):
+            b = ctk.CTkButton(grid, text=sync.PASTA_NAMES[n], compound="top", width=120, height=98, corner_radius=18, hover_color=COLOR_BORDER,
+                              text_color=COLOR_TEXT, border_width=2, font=(UI, 12), command=lambda k=key: (look_.update(pasta=k), mark()))
+            b.grid(row=n // 4, column=n % 4, padx=4, pady=4)
+            shapes[key] = b
+        title(t("color_title"))
+        line = ctk.CTkFrame(win, fg_color="transparent")
+        line.pack(anchor="w", padx=32)
+        for n, c in enumerate(sync.COLORS):
+            b = ctk.CTkButton(line, text="", width=48, height=48, corner_radius=24, fg_color=c, hover_color=c, border_width=3,
+                              command=lambda n=n: (look_.update(color=n), mark()))
+            b.pack(side="left", padx=4)
+            colors[n] = b
+        mark()
+        self._shape_buttons, self._color_buttons = shapes, colors   # for tests
+
+        icon_row = ctk.CTkFrame(win, fg_color="transparent")
+        icon_row.pack(fill="x", padx=36, pady=(20, 16))
+        status = ctk.CTkLabel(icon_row, text=t("logo_ok") if look_["logo"] else t("no_logo"), text_color=COLOR_TEXT_SECONDARY)
+        status.pack(side="left")
+
         def load_img():
-            path = filedialog.askopenfilename(filetypes=[(t("images"), "*.png *.jpg *.jpeg *.ico")])
+            path = filedialog.askopenfilename(parent=outer, filetypes=[(t("images"), "*.png *.jpg *.jpeg *.ico")])
             if not path:
                 return
             try:
@@ -1484,36 +1636,48 @@ class App(ctk.CTk):
             img.thumbnail((100, 100))
             buf = io.BytesIO()
             img.save(buf, format="PNG")
-            logo["b64"] = base64.b64encode(buf.getvalue()).decode()
-            status.configure(text=t("logo_ok"), text_color=BASIL)
+            set_logo(base64.b64encode(buf.getvalue()).decode())
+
+        def set_logo(b64):
+            look_["logo"] = b64
+            status.configure(text=t("logo_ok") if b64 else t("no_logo"))
+            drop.pack(side="right", padx=(0, 8)) if b64 else drop.pack_forget()
+            mark()
 
         def save():
             if not s_e.get().strip():
                 return messagebox.showwarning(t("missing_title"), t("missing_msg"), parent=outer)
+            now = self.entry(edit_id)
+            if edit_id and now is None:                       # deleted on another device while this window was open: it is a new account
+                now = {}
             # keep any field this window does not know about, so editing never loses data
-            new = dict(self.vault.entries[edit_index]) if edit_index is not None else {}
-            new.update({"site": s_e.get().strip(), "user": u_e.get(), "pass": p_e.get(), "logo": logo["b64"]})
-            new["dish"] = dish["id"]
+            new = dict(now or {})
+            new.update({"site": s_e.get().strip(), "user": u_e.get(), "pass": p_e.get(), **look_})
             host = vt.normalize_host(w_e.get())
             if host:
                 new["url"] = host
             else:
                 new.pop("url", None)
-            if edit_index is None:
-                self.vault.entries.append(new)
+            if now:
+                self.vault.entries[self.vault.entries.index(now)] = new
             else:
-                self.vault.entries[edit_index] = new
-            if self.persist(accounts=True):
+                self.vault.entries.append(new)
+            if self.persist():
+                self.selected = new["id"]
                 self.refresh()
                 outer.destroy()
 
-        ctk.CTkButton(icon_row, text=t("load_icon"), fg_color=COLOR_BORDER, hover_color=COLOR_CARD, text_color=COLOR_TEXT, command=load_img).pack(side="right")
-        ctk.CTkButton(win, text=t("save"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=44, width=480, command=save).pack(pady=(18, 12))
+        ctk.CTkButton(icon_row, text=t("load_icon"), fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT, command=load_img).pack(side="right")
+        drop = ctk.CTkButton(icon_row, text=t("logo_drop"), width=90, fg_color="transparent", text_color=COLOR_TEXT_SECONDARY, command=lambda: set_logo(None))
+        if look_["logo"]:
+            drop.pack(side="right", padx=(0, 8))
+        ctk.CTkButton(foot, text=t("save"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=48, width=500, corner_radius=16,
+                      font=(UI, 15, "bold"), command=save).pack(pady=14)
 
     # ------------------------------------------------------ Help: lost Authenticator, lost password, restore from a backup
     def main_button(self, parent, text, command):
         return ctk.CTkButton(parent, text=text, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
-                             width=320, height=42, command=command)
+                             width=320, height=46, font=(UI, 15, "bold"), corner_radius=14, command=command)
 
     def link_button(self, parent, text, command):
         return ctk.CTkButton(parent, text=text, fg_color="transparent", hover=False, height=24, text_color=COLOR_TEXT_SECONDARY,
@@ -1527,12 +1691,8 @@ class App(ctk.CTk):
     def _help_page(self, title, text=""):
         """An empty page of the Help window, which opens if it is not there yet. Fill it, then call _help_fit()."""
         if self._help_win is None or not self._help_win.winfo_exists():
-            win = self._help_win = ctk.CTkToplevel(self)
-            win.title(t("help"))
-            win.configure(fg_color=COLOR_BG)
+            win = self._help_win = Window(self, t("help"))
             win.resizable(False, False)
-            win.transient(self)
-            win.after(100, lambda: win.winfo_exists() and win.grab_set())
             win.protocol("WM_DELETE_WINDOW", self.close_help)
         self.clear(self._help_win)
         f = self._help_body = ctk.CTkFrame(self._help_win, fg_color="transparent")
@@ -1558,6 +1718,8 @@ class App(ctk.CTk):
         win, self._help_win = self._help_win, None
         if win is not None and win.winfo_exists():
             win.destroy()
+        if not keep:
+            self._new_drive = None
         if not keep and self.source:
             self.source = None
             vt.drop_stage()
@@ -1597,6 +1759,9 @@ class App(ctk.CTk):
         ctk.CTkLabel(f, text=t("need", x=t("restore_need")), text_color=COLOR_TEXT, wraplength=400).pack(pady=(0, 6))
         ctk.CTkButton(f, text=t("restore_file", f=self.source_name) if self.source else t("restore_pick"), fg_color=COLOR_CARD, text_color=COLOR_TEXT,
                       border_width=1, border_color=COLOR_PRIMARY_TEXT, width=320, height=42, command=self.pick_backup).pack(pady=8)
+        if not self.source:
+            ctk.CTkButton(f, text=t("restore_drive"), image=settings_icon("cloud"), fg_color=COLOR_CARD, text_color=COLOR_TEXT, border_width=1,
+                          border_color=COLOR_BORDER, width=320, height=42, command=self.restore_from_drive).pack(pady=(0, 8))
         if self.source:
             self.hp_ent = self.field(f, t("restore_pw"), secret=True)
             self.hc_ent = CodeBoxes(f, on_enter=lambda: go())
@@ -1622,7 +1787,7 @@ class App(ctk.CTk):
             return messagebox.showerror(t("error"), t("err_" + str(e)))
         except (OSError, UnicodeDecodeError):
             return messagebox.showerror(t("error"), t("file_read_err"))
-        self.source_name = Path(path).name
+        self.source_name, self._new_drive = Path(path).name, None
         self.show_restore()
 
     def _put_in_place(self, v):
@@ -1637,11 +1802,13 @@ class App(ctk.CTk):
             return False
         self.source = None
         self.close_menu()
-        text = t("restore_done")
-        if self.backup_path():                                    # that file can be newer than the restored one: never write over it
-            settings.save(backup_path="")
-            text += "\n\n" + t("restore_backup_off")
-        messagebox.showinfo(t("restore_title"), text)
+        if self._new_drive:                                       # it came from Google Drive: it stays connected
+            v.data["drive"], self._new_drive = self._new_drive, None
+            try:
+                v.save()
+            except OSError:                                       # the vault is in its place; the account can be connected again
+                v.data.pop("drive", None)
+        messagebox.showinfo(t("restore_title"), t("restore_done"))
         return True
 
     def show_forgot(self):
@@ -1713,13 +1880,12 @@ class App(ctk.CTk):
                 return messagebox.showerror(t("error"), t("save_failed", e=e))
             if not self._put_in_place(v):
                 return self.show_login() if vt.vault_path().exists() else self.show_setup()
-            self.vault, self.last_activity = v, time.time()
+            self.vault, self.last_activity, self._sizes, self.selected = v, time.time(), None, None
             codes, v.new_codes = v.new_codes, None
             if not codes:
                 messagebox.showinfo(t("newpw_title"), t("newpw_done2" if two else "newpw_done", n=left))
             self.main_ui()
             if codes:                                    # a vault of NSS 1.1: every old code was replaced
-                self.backup_now()                        # the backup file must not keep the old recovery codes
                 self.show_codes(codes, t("codes_new_title"), t("migr_text"))
         ctk.CTkButton(f, text=t("save"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, width=320, height=42,
                       command=save).pack(pady=(16, 8))
@@ -1727,12 +1893,7 @@ class App(ctk.CTk):
     # ------------------------------------------------------ codes, password, reset
     def show_codes(self, codes, title, text):
         """Shows recovery codes once, with a copy button and an "I've saved them" check."""
-        win = ctk.CTkToplevel(self)
-        win.title(title)
-        win.geometry("520x640")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+        win = Window(self, title, "520x640")
         win.protocol("WM_DELETE_WINDOW", lambda: None)            # they cannot be skipped
         ctk.CTkLabel(win, text=title, font=TITLE, text_color=COLOR_TEXT).pack(pady=(20, 6))
         ctk.CTkLabel(win, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=420, justify="center").pack(padx=20)
@@ -1754,12 +1915,7 @@ class App(ctk.CTk):
 
     def ask_password(self, title, text, extra=(), action=None, on_ok=None):
         """A small window that asks for the Master Password; on_ok(values of extra fields) runs once it is right."""
-        win = ctk.CTkToplevel(self)
-        win.title(title)
-        win.geometry(f"440x{300 + 56 * len(extra)}")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+        win = Window(self, title, f"440x{300 + 56 * len(extra)}")
         ctk.CTkLabel(win, text=title, font=TITLE, text_color=COLOR_TEXT).pack(pady=(20, 6))
         if text:
             ctk.CTkLabel(win, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=380).pack(padx=20)
@@ -1813,7 +1969,7 @@ class App(ctk.CTk):
             self.after(150, lambda: self.show_codes(codes, t("codes_new_title"), t("rc_text")))
         return self.ask_password(t("st_codes"), t("codes_new_text"), (), t("make_codes"), ok)
 
-    RESET_KEYS = ("lang", "theme", "autolock", "leave_lock", "backup_path", "browser")
+    RESET_KEYS = ("lang", "autolock", "leave_lock", "browser", "grow", "drive_auto")
 
     def reset_settings(self):
         """Puts the settings back as at the start. The vault and the passwords stay."""
@@ -1828,8 +1984,7 @@ class App(ctk.CTk):
             pass
         self.browser_off()
         i18n.init()
-        self.theme, self.autolock, self.leave_lock = themes.DEFAULT, "5", "never"
-        self._apply_theme()
+        self.autolock, self.leave_lock, self._sizes = "5", "never", None
         self.close_menu()
         self.main_ui()
         self.toast(t("reset_set_done"))
@@ -1839,12 +1994,7 @@ class App(ctk.CTk):
         if not messagebox.askyesno(t("st_wipe"), t("wipe_confirm"), icon="warning"):
             return
         word = t("wipe_word")
-        win = ctk.CTkToplevel(self)
-        win.title(t("st_wipe"))
-        win.geometry("420x240")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+        win = Window(self, t("st_wipe"), "420x240")
         ctk.CTkLabel(win, text=t("wipe_type", w=word), text_color=COLOR_TEXT).pack(pady=(26, 10))
         typed = ctk.StringVar()
         box = ctk.CTkEntry(win, width=260, justify="center", textvariable=typed)
@@ -1866,8 +2016,7 @@ class App(ctk.CTk):
                     return messagebox.showerror(t("error"), str(e))
             self.vault = None
             i18n.init()
-            self.theme, self.autolock, self.leave_lock = themes.DEFAULT, "5", "never"
-            self._apply_theme()
+            self.autolock, self.leave_lock = "5", "never"
             self.close_menu()
             messagebox.showinfo(t("st_wipe"), t("wipe_done"))
             self.show_setup()
@@ -1882,12 +2031,7 @@ class App(ctk.CTk):
     def security(self):
         if not messagebox.askyesno(t("sec_title"), t("sec_confirm")):
             return
-        win = ctk.CTkToplevel(self)
-        win.title(t("new_auth_title"))
-        win.geometry("460x780")
-        win.configure(fg_color=COLOR_BG)
-        win.transient(self)
-        win.after(100, win.grab_set)
+        win = Window(self, t("new_auth_title"), "460x780")
         box = ctk.CTkFrame(win, fg_color="transparent")
         box.pack(expand=True)
 

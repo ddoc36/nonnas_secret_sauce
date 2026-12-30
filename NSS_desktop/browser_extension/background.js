@@ -9,7 +9,7 @@ const OWN = `chrome-extension://${chrome.runtime.id}`;
 chrome.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });      // web pages' side cannot read the token
 
 // ---- NSS, through the small program the browser starts: one question at a time, in order
-let port = null, waiting = null, line = Promise.resolve(), theme = "";
+let port = null, waiting = null, line = Promise.resolve();
 function ask(msg) {
   const turn = line.then(() => new Promise((resolve) => {
     const timer = setTimeout(() => finish({ ok: false, error: "busy" }), 8000);
@@ -24,7 +24,6 @@ function ask(msg) {
       port.postMessage(msg);
     } catch { port = null; finish({ ok: false, error: "no_host" }); }
   })).then((m) => {
-    if (typeof m.theme === "string" && m.theme !== theme) chrome.storage.local.set({ theme: theme = m.theme });      // the colors chosen in NSS (see ui.js)
     if (m.error === "busy") { port?.disconnect(); port = null; }      // a late answer must never be taken for the next one
     return m;
   });
