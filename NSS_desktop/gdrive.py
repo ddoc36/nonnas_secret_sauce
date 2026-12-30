@@ -64,12 +64,6 @@ class _Stay(urllib.request.HTTPRedirectHandler):
 
 def _open(req, timeout):
     tls = ssl.create_default_context()
-    if sys.platform == "darwin":                             # Python from python.org has no certificates of its own on macOS
-        try:
-            import certifi
-            tls.load_verify_locations(certifi.where())
-        except ImportError:
-            pass
     return urllib.request.build_opener(_Stay, urllib.request.HTTPSHandler(context=tls)).open(req, timeout=timeout)
 
 

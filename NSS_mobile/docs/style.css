@@ -6,7 +6,7 @@
 * { box-sizing: border-box; }
 body {
   margin: 0; background: var(--bg); color: var(--text); min-height: 100dvh;
-  font: 16px/1.4 Onest, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font: 16px/1.4 Onest, system-ui, "Segoe UI", Roboto, sans-serif;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 h1, h2, p { margin: 0; }
@@ -21,7 +21,7 @@ h1, h2, p { margin: 0; }
 
 input[type="text"], input[type="password"], input[type="search"], select {
   width: 100%; height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 14px;
-  background: var(--input); color: var(--text); font: inherit; font-size: 16px; /* 16px: prevents zoom on iPhone */
+  background: var(--input); color: var(--text); font: inherit; font-size: 16px; /* 16px: prevents zoom while typing */
 }
 input:focus, select:focus { outline: 2px solid var(--primary); outline-offset: 0; border-color: transparent; }
 .pwwrap { position: relative; width: 100%; }
@@ -115,8 +115,8 @@ select.lang { position: absolute; top: 12px; right: 12px; width: 130px; height: 
 .pot .steam { fill: none; stroke: var(--text2); stroke-width: 3.5; stroke-linecap: round; opacity: 0; animation: steam 2s ease-in-out infinite; }
 .pot .s2 { animation-delay: .6s; } .pot .s3 { animation-delay: 1.2s; }
 .cook-title { font-size: 26px; }
-.tip { max-width: 340px; color: var(--text2); font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
-.tip b { color: var(--basil); font-size: 14px; }
+.tip { padding: 6px 8px 0; color: var(--text2); font-size: 14px; text-align: center; }
+.tip b { display: block; color: var(--basil); }
 @keyframes swirl { to { stroke-dashoffset: -92; } }
 @keyframes bubble { 0%, 100% { transform: scale(.6); opacity: .5; } 50% { transform: scale(1.2); opacity: 1; } }
 @keyframes steam { 0% { opacity: 0; transform: translateY(8px); } 40% { opacity: .7; } 100% { opacity: 0; transform: translateY(-10px); } }
@@ -345,6 +345,14 @@ dialog.low { width: min(460px, 100%); max-width: 100%; margin: auto auto 0; bord
 dialog.low .sheet { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
 dialog.low .badge { background: var(--bg); }
 dialog.low .link { min-height: 44px; }
+
+/* --- small movements (glide in app.js) --- */
+#app { overflow-x: clip; }
+dialog.leaving { pointer-events: none; }
+.fly { position: fixed; inset: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; pointer-events: none; transform-origin: 0 0; }
+.fly .pic { display: block; width: 100%; height: 100%; }
+button.copied { position: relative; overflow: hidden; background: var(--green); }
+button.copied i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: #fff; opacity: .75; transform-origin: left; animation: drain linear forwards; }
 
 /* --- people who asked their system for less motion get a calm, still version --- */
 @media (prefers-reduced-motion: reduce) {

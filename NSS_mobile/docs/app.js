@@ -70,9 +70,20 @@ const store = async (text) => { localStorage.setItem(KEY, text); seen = text; };
 function dialog(build) {                     // modal window; resolves with the value passed to done()
   return new Promise((resolve) => {
     const d = h("dialog");
-    let result = null;
+    let result = null, leaving = false;
     d.addEventListener("close", () => { d.remove(); resolve(result); });
-    build(d, (value) => { result = value; d.close(); });
+    d.leave = async (value = null) => {      // it goes away with a short movement; lock() closes it at once instead
+      if (leaving) return;
+      leaving = true; result = value;
+      d.classList.add("leaving");            // no second touch while it leaves
+      const low = d.matches(".bottom, .low");
+      glide(d, [{ opacity: 1 }, { opacity: 0 }], 160, { pseudoElement: "::backdrop" });
+      await glide(d, low ? [{ transform: "none" }, { transform: "translateY(100%)" }] : [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.97)" }],
+        low ? 160 : 110, { easing: "cubic-bezier(.4, 0, 1, 1)" });
+      d.close();
+    };
+    build(d, d.leave);
+    d.addEventListener("cancel", (ev) => { if (ev.defaultPrevented) return; ev.preventDefault(); d.leave(); });      // Escape and Back; after build, so a window can refuse
     document.body.append(d);
     d.showModal();
   });
@@ -108,6 +119,8 @@ function opened(v) {
   vault = v;
   seen = load();
   sizes = null;
+  fresh = true;
+  tip = 1 + Math.floor(Math.random() * TIP_COUNT);
   lastActivity = Date.now();
   newsHidden = payOpen = false;              // "Later" lasts until NSS is opened again
   newsCheck();
@@ -302,13 +315,16 @@ function wipeClip() {
   navigator.clipboard?.writeText("").catch(() => {});
 }
 
-/** Copies text; if wipe, the clipboard is cleared after 30 s (if the system allows it). */
-async function copy(text, titleKey, wipe) {
-  if (!(await writeClip(text))) return info(t("error"), t("clip_failed"));
+/** Copies text; if wipe, the clipboard is cleared after 30 s (if the system allows it). False: it was not possible, and the person knows. */
+async function writeSecret(text, wipe = true) {
+  if (!(await writeClip(text))) { await info(t("error"), t("clip_failed")); return false; }
   clearTimeout(wipeTimer);
   copiedAt = wipe ? Date.now() : 0;
   if (wipe) wipeTimer = setTimeout(() => { wipeClip(); copiedAt = 0; }, CLIP_SECONDS * 1000);
-  toast(t(titleKey), wipe ? CLIP_SECONDS : 0);
+  return true;
+}
+async function copy(text, titleKey, wipe) {
+  if (await writeSecret(text, wipe)) toast(t(titleKey), wipe ? CLIP_SECONDS : 0);
 }
 
 window.dnmSaved = (ok) => (ok ? toast(t("toast_saved")) : info(t("error"), t("save_err")));   // called by the Android app
@@ -344,7 +360,7 @@ window.nssAway = (gone) => {                               // called by the Andr
 /** Android's Back button. True: NSS did something with it. */
 window.nssBack = () => {
   const d = [...document.querySelectorAll("dialog[open]")].pop();
-  if (d) { if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); return true; }
+  if (d) { if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); return true; }      // our windows answer by leaving
   if (goBack) { goBack(); return true; }
   if (rerender === settingsScreen) { mainScreen(true); return true; }
   return false;
@@ -436,7 +452,16 @@ function codeBoxes(onEnter) {
 
 // ------------------------------------------------------------------ living decorations
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
+const EASE = "cubic-bezier(.2, .8, .2, 1)";
+/** One short movement, 110 to 280 ms. Never with "Remove animations" on, and never in the autofill window, where only speed counts. */
+function glide(el, frames, ms, more = {}) {
+  if (!el?.animate || reducedMotion() || document.hidden || autofillCtx()?.mode === "fill") return Promise.resolve();
+  try {
+    const a = el.animate(frames, { duration: ms, easing: EASE, fill: "both", ...more });
+    return Promise.race([a.finished.catch(() => {}), pause(ms + (more.delay ?? 0) + 80)]).then(() => { if (el.isConnected && !el.open) a.cancel(); });
+  } catch { return Promise.resolve(); }
+}
+const onScreen = (r) => r.bottom > -100 && r.top < innerHeight + 100;
 
 /** The big logo: the tomato shield breathes, steam rises from it, a halo glows behind it. */
 function logoStage(size = 176) {
@@ -581,16 +606,14 @@ function potSvg({ ladle = false, width = 250 } = {}) {
 }
 const potNode = (opts) => { const w = h("div", { class: "pot-wrap" }); w.innerHTML = potSvg(opts); return w; };   // static, trusted markup
 const TIP_COUNT = 12;
-const COOK_MIN_MS = 5000;                    // long enough to read the tip
+const COOK_MIN_MS = 1200;                    // long enough not to flash; the tip waits under the accounts
 
 function showCooking() {                     // overlay: the typed values underneath stay untouched
-  const tip = t("tip_" + (1 + Math.floor(Math.random() * TIP_COUNT)));
   const holder = potNode({ ladle: true, width: 250 });
   if (matchMedia("(prefers-reduced-motion: reduce)").matches) holder.querySelectorAll("animate").forEach((a) => a.remove());
   const box = h("div", { class: "cook", role: "status", "aria-live": "polite" },
     holder,
-    h("div", { class: "cook-title" }, t("cook_title")),
-    h("div", { class: "tip" }, h("b", {}, t("tip_label")), h("span", {}, tip)));
+    h("div", { class: "cook-title" }, t("cook_title")));
   ([...document.querySelectorAll("dialog[open]")].pop() ?? document.body).append(box);      // above the Help window too
   return () => box.remove();
 }
@@ -795,7 +818,7 @@ async function login(recovery, pw, getCode, button, src = phoneVault()) {
     catch { reset(); closeDialogs(); return info(t("error"), t("save_err")); }
   }
   opened(v);
-  const minWait = autofillCtx() ? 0 : COOK_MIN_MS;          // filling a website: no time for the tip, go straight on
+  const minWait = autofillCtx() ? 0 : COOK_MIN_MS;          // filling a website: straight on
   await new Promise((r) => setTimeout(r, Math.max(0, minWait - (Date.now() - started))));
   hideCooking();
   closeDialogs();
@@ -1074,7 +1097,7 @@ function printCodes(codes) {
  *  Calls onDone(secret, codes) only when the user is finished. */
 function enroll(show, onDone, nextText = null) {
   const secret = newSecret(), codes = newRecoveryCodes(), uri = provisioningUri(secret);
-  const iphone = !native() && /iPhone|iPad|iPod/.test(navigator.userAgent), phone = !!native() || iphone;
+  const phone = !!native();
   const codeForm = () => {
     const confirm = async () => {
       if (await verifyCode(secret, code.value())) stepCodes();
@@ -1086,20 +1109,9 @@ function enroll(show, onDone, nextText = null) {
   const pasteKey = async () => { await copy(secret, "toast_key", true); stepCode("auth_code_key"); };
 
   const openAuth = async () => {
-    if (native()) {                          // Android shows its list of Authenticator apps
-      tripOut();
-      if (native().openUri(uri)) return stepCode("auth_code_text");
-      if (await confirmBox(t("link_title"), t("no_auth_app"), t("copy_key"))) await pasteKey();
-      return;
-    }
-    const way = await bottomSheet((d, done) => {      // an iPhone has no such list: it opens the app chosen in its Settings
-      const row = (icon, title, sub, value) => h("button", { type: "button", class: "opt", onclick: () => done(value) }, iconSpan(icon),
-        h("span", { class: "st-text" }, h("span", { class: "st-title" }, t(title)), h("span", { class: "st-sub" }, t(sub))));
-      d.append(sheet(h("h2", {}, t("auth_where")), row("authenticator", "auth_ios", "auth_ios_sub", "open"), row("copy", "auth_paste", "auth_paste_sub", "key"),
-        btn(t("cancel"), "link", () => done(null))));
-    });
-    if (way === "key") return pasteKey();
-    if (way === "open") { tripOut(); stepCode("auth_code_text"); location.href = uri; }
+    tripOut();                               // Android shows its list of Authenticator apps
+    if (native().openUri(uri)) return stepCode("auth_code_text");
+    if (await confirmBox(t("link_title"), t("no_auth_app"), t("copy_key"))) await pasteKey();
   };
 
   const stepLink = () => (phone ? show(1, null, h("img", { class: "logo-img", src: "icons/icon-192.png", alt: "" }), ...heading(t("link_title"), t("auth_text2")),
@@ -1177,11 +1189,19 @@ function mainScreen(keepQuery = false) {
   if (!keepQuery) query = "";
   if (from !== pantry) scrollTo(0, 0);
   pantry();
+  if (from === settingsScreen) slidePage(-1);
 }
+/** Pantry <-> Settings: the content comes a little from the side of the button that was pressed. */
+function slidePage(side) {
+  document.querySelectorAll(".page > :not(.top)").forEach((x) => glide(x, [{ opacity: 0, transform: `translateX(${side * 22}px)` }, { opacity: 1, transform: "none" }], 180));
+  glide(document.querySelector(".tab[aria-current] .pill"), [{ transform: "scaleX(.55)" }, { transform: "none" }], 180);
+}
+let fresh = false, tip = 1;                  // fresh: just unlocked, the tiles arrive one after the other; tip: Nonna's tip of this time
 function pantry() {
   const search = input(t("search_ph"), "search", { value: query, enterkeyhint: "search" });
-  search.addEventListener("input", () => { query = search.value; refresh(); });
-  page("pantry", h("label", { class: "find" }, iconSpan("search"), search), h("section", { id: "news", class: "news", role: "status", hidden: true }), h("section", { id: "pay", class: "news calm", hidden: true }), h("main", { id: "tiles" }));
+  search.addEventListener("input", () => { query = search.value; refresh(200); });
+  page("pantry", h("label", { class: "find" }, iconSpan("search"), search), h("section", { id: "news", class: "news", role: "status", hidden: true }), h("section", { id: "pay", class: "news calm", hidden: true }), h("main", { id: "tiles" }),
+    h("p", { class: "tip" }, h("b", {}, t("tip_label")), h("span", {}, t("tip_" + tip))));
   refresh();
   drawNews();
 }
@@ -1206,12 +1226,14 @@ function slot(n, grown) {
   if (!grown) return [n % 2, Math.floor(n / 2) * 5, 5];
   return [[0, 0, 8], [1, 0, 6], [1, 6, 6], [0, 8, 4]][n] ?? [n % 2, 12 + Math.floor((n - 4) / 2) * 4, 4];
 }
-function refresh() {
+/** Draws the accounts again. ms: the tiles that change place glide there in this time. */
+function refresh(ms = 0) {
   if (!vault) return;
   subtitle();
   const box = document.getElementById("tiles");
   if (!box) return;
   const q = query.trim().toLowerCase(), extra = eggs.recipeCard(q);
+  const was = new Map(ms ? [...box.querySelectorAll(".tile")].map((x) => [x.dataset.id, x.getBoundingClientRect()]) : []);
   if (!vault.entries.length && !extra) {
     return box.replaceChildren(h("div", { class: "empty" }, h("img", { class: "logo-img bob", src: "icons/icon-512.png", alt: "" }),
       h("h2", {}, t("empty_title")), h("p", { class: "muted" }, t("empty_text")), btn(t("add_first"), "primary big", () => entryDialog())));
@@ -1220,13 +1242,24 @@ function refresh() {
   if (!shown.length) return box.replaceChildren(extra ?? h("p", { class: "muted none" }, t("no_results")));
   const grown = !q && shown.some(([, size]) => size);
   const grid = h("div", { class: "tiles" }, ...shown.map(([e, size], n) => {
-    const tile = tint(h("button", { type: "button", class: `tile s${grown ? size : 0}`, "aria-label": `${e.site}, ${e.user}`, onclick: () => details(e.id) },
+    const tile = tint(h("button", { type: "button", class: `tile s${grown ? size : 0}`, "data-id": e.id, "aria-label": `${e.site}, ${e.user}`, onclick: () => details(e.id) },
       picture(e), h("span", { class: "name" }, e.site)), e);
     const [col, row, tall] = slot(n, grown);
     tile.style.gridArea = `${row + 1} / ${col + 1} / span ${tall} / span 1`;
     return tile;
   }));
   box.replaceChildren(...(extra ? [extra] : []), grid);
+  if (ms) {
+    const now = [...grid.children].map((x) => [x, was.get(x.dataset.id), x.getBoundingClientRect()]);
+    for (const [x, a, b] of now) {
+      if (!onScreen(b)) continue;
+      if (!a) glide(x, [{ opacity: 0, transform: "scale(.92)" }, { opacity: 1, transform: "none" }], ms);
+      else if (a.left !== b.left || a.top !== b.top) glide(x, [{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: "none" }], ms);
+    }
+  } else if (fresh) {
+    [...grid.children].slice(0, 12).forEach((x, n) => glide(x, [{ opacity: 0, transform: "translateY(18px) scale(.96)" }, { opacity: 1, transform: "none" }], 240, { delay: Math.min(n, 7) * 35 }));
+  }
+  fresh = false;
 }
 
 function useLine(e) {
@@ -1241,10 +1274,50 @@ function bottomSheet(build) {
     build(d, done);
   });
 }
+/** The pasta flies from its tile to the window that is coming up. It needs a layer above that window: a popover. */
+function flyPasta(tile, art) {
+  const d = art?.closest("dialog"), from = tile?.querySelector(".pic")?.getBoundingClientRect(), pic = art?.querySelector(".pic");
+  if (!d || !pic || !from?.height || !HTMLElement.prototype.showPopover || !pic.animate || reducedMotion()) return;
+  const D = d.getBoundingClientRect(), P = pic.getBoundingClientRect();                 // the window is still below: where will it stop?
+  const x = P.left, y = innerHeight - D.height + (P.top - D.top), k = Math.min(from.width, from.height) / P.height;
+  const fly = h("div", { class: "fly", popover: "manual", "aria-hidden": "true" }, pic.cloneNode(true));
+  Object.assign(fly.style, { left: `${x}px`, top: `${y}px`, width: `${P.width}px`, height: `${P.height}px`, color: getComputedStyle(art).color });
+  document.body.append(fly);
+  fly.showPopover();
+  pic.style.visibility = "hidden";
+  glide(fly, [{ transform: `translate(${from.left + (from.width - P.width * k) / 2 - x}px, ${from.top + (from.height - P.height * k) / 2 - y}px) scale(${k})` }, { transform: "none" }], 280)
+    .then(() => { pic.style.visibility = ""; fly.remove(); });
+}
+/** "Copy password" becomes green and counts the seconds until the clipboard is cleared. */
+function copiedButton(b) {
+  const bar = h("i", {}), text = h("span", {}), end = copiedAt + CLIP_SECONDS * 1000, mine = b.stamp = copiedAt;
+  const tick = () => {
+    if (!b.isConnected || b.stamp !== mine) return;
+    const left = Math.ceil((end - Date.now()) / 1000);
+    if (left <= 0 || copiedAt !== mine) { b.classList.remove("copied"); return b.replaceChildren(t("sheet_pw")); }
+    text.textContent = t("copied_btn", { s: left });
+    setTimeout(tick, 250);
+  };
+  b.classList.add("copied");
+  b.replaceChildren(text, bar);
+  bar.style.animationDuration = `${CLIP_SECONDS}s`;
+  glide(b, [{ transform: "scale(.97)" }, { transform: "scale(1.015)", offset: .6 }, { transform: "none" }], 160);
+  tick();
+}
+async function copyPassword(id, b) {
+  const e = byId(id);
+  if (!e || !(await writeSecret(e.pass)) || !vault) return;
+  if (b.isConnected) copiedButton(b);
+  countUse(e, deviceId());
+  await persist();
+}
+
 async function details(id) {
   const e = byId(id);
   if (!e) return refresh();
-  const act = await bottomSheet((d, done) => {
+  const tile = [...document.querySelectorAll("#tiles .tile")].find((x) => x.dataset.id === id);
+  let art = null;
+  const asked = bottomSheet((d, done) => {
     const field = (label, value, ...more) => h("div", { class: "line" }, h("div", {}, h("span", { class: "lab" }, label), value), ...more);
     const small = (text, go) => btn(text, "small", go);
     const pass = h("span", { class: "val" }, "•".repeat(10));
@@ -1254,33 +1327,35 @@ async function details(id) {
       eye.textContent = t(show ? "hide_pw" : "show_pw");
       eye.setAttribute("aria-pressed", String(show));
     });
+    art = tint(h("span", { class: "art" }, picture(e)), e);
+    const main = btn(t("sheet_pw"), "primary big", () => copyPassword(id, main));
     d.append(h("div", { class: "account" },
-      h("div", { class: "account-top" }, tint(h("span", { class: "art" }, picture(e)), e),
+      h("div", { class: "account-top" }, art,
         h("div", {}, h("h2", {}, e.site), h("p", {}, useLine(e)), e.url ? h("p", {}, e.url) : null)),
       field(t("username"), h("span", { class: "val" }, e.user || "-"), e.user ? small(t("copy"), () => done("user")) : null),
       field(t("password"), pass, eye),
-      btn(t("sheet_pw"), "primary big", () => done("pw")),
+      main,
       h("div", { class: "two" }, btn(t("aria_edit"), "big", () => done("edit")), btn(t("aria_delete"), "big", () => done("del"))),
       btn(t("close_btn"), "link", () => done(null))));
   });
-  const now = byId(id);
+  flyPasta(tile, art);
+  const act = await asked, now = byId(id);
   if (!vault || !act || !now) return;
-  if (act === "pw") {
-    await copy(now.pass, "toast_pw", true);
-    countUse(now, deviceId());
-    await persist();
-  } else if (act === "user") copy(now.user, "toast_user", false);
+  if (act === "user") copy(now.user, "toast_user", false);
   else if (act === "edit") entryDialog(id);
   else if (act === "del") removeEntry(id);
 }
 
+/** Always asks first. Only then the tile leaves and the others close the space. */
 async function removeEntry(id) {
-  if (!(await confirmBox(t("delete_title"), t("delete_msg"))) || !vault) return;
+  const e = byId(id);
+  if (!e || !(await confirmBox(t("delete_title"), t("delete_msg", { s: e.site.length > 60 ? e.site.slice(0, 59) + "…" : e.site }), t("aria_delete"))) || !vault) return;
   const i = vault.entries.findIndex((e) => e.id === id);
   if (i < 0) return refresh();
   vault.entries.splice(i, 1);
   await persist();
-  refresh();
+  await glide([...document.querySelectorAll("#tiles .tile")].find((x) => x.dataset.id === id), [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.6)" }], 120);
+  refresh(220);
 }
 
 async function thumbnail(file) {             // PNG up to 100x100, like the desktop app
@@ -1518,7 +1593,7 @@ window.nssResumed = async () => {
 
 function settingsScreen() {
   if (!vault) return loginScreen();
-  const first = rerender !== settingsScreen;
+  const first = rerender !== settingsScreen, before = rerender;
   rerender = settingsScreen;
   const later = (fn) => async () => { await fn(); if (vault && rerender === settingsScreen) settingsScreen(); };          // redrawn after a change
   const bio = bioStatus(), quick = quickStatus(), af = autofillStatus();
@@ -1577,6 +1652,7 @@ function settingsScreen() {
     canPay() ? h("section", { class: "st-sec" }, h("h3", {}, t("pay_section")), h("div", { class: "pay-card" }, h("p", {}, t("pay_free")), payButton())) : null,
     h("p", { class: "st-foot" }, `NSS · Nonna's Secret Sauce · ${APP_VERSION}`)));
   if (first) scrollTo(0, 0);
+  if (before === pantry) slidePage(1);
 }
 
 // ------------------------------------------------------------------ security, export, import

@@ -1,6 +1,6 @@
 """Prints a few lines of text without leaving them anywhere: no temporary file, no browser. Used for the recovery codes.
 
-Windows: the system's print window, then straight to the printer. macOS and Linux: the default printer, through "lp".
+Windows: the system's print window, then straight to the printer. Linux: the default printer, through "lp".
 """
 import os
 import shutil
@@ -12,7 +12,7 @@ class NoPrinter(Exception):
 
 
 def default_name() -> str:
-    """macOS and Linux: the name of the default printer; NoPrinter if there is none."""
+    """Linux: the name of the default printer; NoPrinter if there is none."""
     try:
         out = subprocess.run(["lpstat", "-d"], capture_output=True, text=True, timeout=10, env={**os.environ, "LC_ALL": "C"}).stdout
     except (OSError, subprocess.SubprocessError):

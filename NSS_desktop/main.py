@@ -25,6 +25,7 @@ from PIL import Image, ImageTk
 import gdrive
 import i18n
 import look
+import motion
 import news
 import printer
 import settings
@@ -44,13 +45,13 @@ from tiles_tk import Tiles
 COLOR_PRIMARY, COLOR_PRIMARY_HOVER, COLOR_ON_PRIMARY, COLOR_PRIMARY_TEXT = look.RED, look.RED_HOVER, "#FFFFFF", look.RED_TEXT
 COLOR_BG, COLOR_SIDEBAR, COLOR_CARD, COLOR_INPUT, COLOR_BORDER = look.BG, look.BAR, look.CARD, look.INPUT, look.BORDER
 COLOR_TEXT, COLOR_TEXT_SECONDARY, OK, OK_TEXT = look.TEXT, look.TEXT2, look.GREEN, look.GREEN_TEXT
-UI = "Helvetica Neue" if sys.platform == "darwin" else "Onest"      # customtkinter cannot load a typeface on macOS
+UI = "Onest"
 TITLE = (UI, 24, "bold")
 
 LEAVE = ("never", "now", "30")                               # lock when the window is minimized: never, at once, after 30 s
 AUTOLOCK = {"1": 60, "5": 300, "10": 600, "15": 900, "30": 1800, "off": 0}   # key -> seconds of inactivity (off: never, after a warning)
 CLIPBOARD_SECONDS = 30
-COOK_MIN_SECONDS = 5.0            # the "cooking" screen stays at least this long, so it never just flashes
+COOK_MIN_SECONDS = 1.2            # the "cooking" screen stays at least this long, so it never just flashes
 TIP_COUNT = 12
 APP_VERSION = "2.1.0"
 DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"]   # the recipe card
@@ -167,7 +168,7 @@ class Window(ctk.CTkToplevel):
 
 
 class CookingScreen(ctk.CTkFrame):
-    """Full-window overlay shown while the vault unlocks: a pot, a ladle stirring the sauce, and a security tip.
+    """Full-window overlay shown while the vault unlocks: a pot and a ladle stirring the sauce.
 
     Like the sauce-pot screen of the phone app.
     """
@@ -184,10 +185,7 @@ class CookingScreen(ctk.CTkFrame):
         self.canvas = ctk.CTkCanvas(box, width=int(self.VIEW_W * self.k), height=int(self.VIEW_H * self.k),
                                     bg=COLOR_BG, highlightthickness=0)
         self.canvas.pack()
-        ctk.CTkLabel(box, text=t("cook_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(10, 14))
-        ctk.CTkLabel(box, text=t("tip_label"), font=(UI, 12, "bold"), text_color=OK_TEXT).pack()
-        ctk.CTkLabel(box, text=t("tip_%d" % random.randint(1, TIP_COUNT)), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY,
-                     wraplength=420, justify="center").pack(pady=(4, 0))
+        ctk.CTkLabel(box, text=t("cook_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(10, 0))
         self._job = None
         self._tick()
 
@@ -350,6 +348,8 @@ class App(ctk.CTk):
         self.last_activity = time.time()
         self._toast = self._toast_job = None
         self._last_copied = None
+        self._copied, self._copy_job = None, None          # (id, until when) of the password just copied: its button counts the seconds
+        self._fresh, self._tip = False, 1                  # just unlocked: the tiles come in one after the other; Nonna's tip of this time
         self._rise = None                                  # the rising sauce while it is on screen
         self._logo_lbl = None                              # the big logo of the login screen (the pot that can boil)
         self.eggs = Eggs(self, dish_image, DISHES, dict(card=COLOR_CARD, text=COLOR_TEXT, text2=COLOR_TEXT_SECONDARY, primary=COLOR_PRIMARY, ui=UI))
@@ -827,7 +827,7 @@ class App(ctk.CTk):
         if not (wipe and os.name == "nt" and _win_private_copy(text)):
             self.clipboard_clear()
             self.clipboard_append(text)
-        self._last_copied = text
+        self._last_copied, self._copied = text, None
 
         def clean():
             try:
@@ -969,7 +969,7 @@ class App(ctk.CTk):
                 self.clipboard_clear()
         except TclError:
             pass
-        self._last_copied = None
+        self._last_copied = self._copied = None
         self.show_login()
 
     # ------------------------------------------------------------------ login
@@ -1053,6 +1053,7 @@ class App(ctk.CTk):
                 return
             self.close_help()
             self.vault, self._sizes, self.selected = a, None, None
+            self._fresh, self._tip = not self._for_browser, random.randint(1, TIP_COUNT)
             self.last_activity = time.time()
             if recovery:
                 messagebox.showinfo(t("recovery_title"), t("recovery_used", n=b))
@@ -1484,8 +1485,10 @@ class App(ctk.CTk):
         ctk.CTkLabel(find, image=settings_icon("search", 20), text="").pack(side="left", padx=(16, 4))
         self.search = ctk.CTkEntry(find, placeholder_text=t("search_ph"), border_width=0, fg_color=COLOR_INPUT, text_color=COLOR_TEXT, font=(UI, 15))
         self.search.pack(side="left", fill="both", expand=True, padx=(0, 12), pady=4)
-        self.search.bind("<KeyRelease>", lambda e: self.refresh())
-        self.search.bind("<Escape>", lambda e: (self.search.delete(0, "end"), self.refresh()))
+        self.search.bind("<KeyRelease>", lambda e: self.refresh(200))
+        self.search.bind("<Escape>", lambda e: (self.search.delete(0, "end"), self.refresh(200)))
+        self._tip_line = ctk.CTkLabel(page, text=t("tip_label") + ": " + t("tip_%d" % self._tip), font=(UI, 13), text_color=COLOR_TEXT_SECONDARY)
+        self._tip_line.pack(side="bottom", pady=(10, 0))
         body = ctk.CTkFrame(page, fg_color="transparent")
         body.pack(fill="both", expand=True)
         body.bind("<Configure>", lambda ev: ev.width != self._body_width and self._resized(ev.width))
@@ -1502,6 +1505,7 @@ class App(ctk.CTk):
 
     def _resized(self, width):
         narrow, self._body_width = self._narrow(), width
+        self._tip_line.configure(wraplength=width / self._get_window_scaling())
         if self._narrow() != narrow:
             self.show_panel()
 
@@ -1531,13 +1535,18 @@ class App(ctk.CTk):
             return
         self._menu = page = ctk.CTkFrame(self, fg_color=COLOR_BG, corner_radius=0)
         page.place(in_=self._page, x=0, y=0, relwidth=1, relheight=1)
-        ctk.CTkLabel(page, text=t("settings"), font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=54).pack(anchor="w", padx=6)
-        body = ctk.CTkScrollableFrame(page, fg_color="transparent", corner_radius=0)
+        moving = ctk.CTkFrame(page, fg_color=COLOR_BG, corner_radius=0)          # the page covers the pantry at once; only what is in it moves
+        moving.place(x=0, y=0, relwidth=1, relheight=1)
+        ctk.CTkLabel(moving, text=t("settings"), font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=54).pack(anchor="w", padx=6)
+        body = ctk.CTkScrollableFrame(moving, fg_color="transparent", corner_radius=0)
         body.pack(fill="both", expand=True, pady=(8, 0))
         self._menu_body = body
         self._fill_settings(body)
         page.lift()
         self._nav_mark()
+        if motion.allowed():
+            moving.place_configure(x=22)
+            motion.run(moving, 180, lambda now: moving.place_configure(x=round(22 * (1 - motion.ease(now / 180)))))
 
     def toggle_menu(self):
         self.close_menu() if self._menu is not None else self.open_menu()
@@ -1702,12 +1711,14 @@ class App(ctk.CTk):
             self.rerender()
 
     def close_menu(self):
-        if self._menu is not None:
+        was, self._menu = self._menu, None
+        if was is not None:
             try:
-                self._menu.destroy()
+                was.destroy()
             except TclError:
                 pass
-        self._menu = None
+            if self.rerender == self.main_ui:
+                self.tiles.slide(-22)
         if self.rerender == self.main_ui:
             self._nav_mark()
 
@@ -1747,10 +1758,11 @@ class App(ctk.CTk):
         text = t("count_1") if n == 1 else t("count_n", n=n)
         self.count.configure(text=t("sub_synced", a=text) if self.drive.info and self.drive.status == "ok" else text)
 
-    def refresh(self):
-        """Draws the pantry again (after a search, an edit, a delete, or news from another device)."""
+    def refresh(self, ms=0):
+        """Draws the pantry again (after a search, an edit, a delete, or news from another device). ms: the tiles that change place glide there."""
         if not self.vault or self.rerender != self.main_ui:
             return
+        was = self.tiles.places() if ms else None
         for w in self.pantry.winfo_children():
             if w is not self.tiles:
                 w.destroy()
@@ -1773,9 +1785,10 @@ class App(ctk.CTk):
             items = self._ranked(self.shown)
             self.tiles.pack(fill="both", expand=True)
             self.update_idletasks()
-            self.tiles.show([(e, 0) for e, _ in items] if query else items, self.selected)
+            self.tiles.show([(e, 0) for e, _ in items] if query else items, self.selected, was, ms, self._fresh)
         elif not extra:
             ctk.CTkLabel(self.pantry, text=t("no_results"), text_color=COLOR_TEXT_SECONDARY).pack(pady=60)
+        self._fresh = False
         self.show_panel()
 
     def empty_state(self):
@@ -1793,10 +1806,12 @@ class App(ctk.CTk):
     def select(self, entry_id):
         """A click on a tile: its details appear on the right; a second click closes them."""
         self.selected = None if entry_id == self.selected else entry_id
+        was = self.tiles.places()
         self.show_panel()
         self.tiles.selected = self.selected
         self.update_idletasks()
         self.tiles.draw()
+        self.tiles.glide(was, 280 if self.selected else 160)
 
     @staticmethod
     def use_line(e):
@@ -1827,8 +1842,9 @@ class App(ctk.CTk):
                       font=(UI, 16), command=lambda: self.select(e["id"])).place(relx=1.0, x=-12, y=12, anchor="ne")
         foot = ctk.CTkFrame(p, fg_color="transparent")
         foot.pack(side="bottom", fill="x", padx=24, pady=(0, 18))
-        ctk.CTkButton(foot, text=t("sheet_pw"), height=52, corner_radius=18, font=(UI, 16, "bold"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER,
-                      text_color=COLOR_ON_PRIMARY, command=lambda: self.copy_password(e["id"])).pack(fill="x")
+        self._copy_btn = ctk.CTkButton(foot, height=52, corner_radius=18, font=(UI, 16, "bold"), text_color=COLOR_ON_PRIMARY, command=lambda: self.copy_password(e["id"]))
+        self._copy_btn.pack(fill="x")
+        self._copy_tick()
         row = ctk.CTkFrame(foot, fg_color="transparent")
         row.pack(fill="x", pady=(10, 0))
         row.grid_columnconfigure((0, 1), weight=1, uniform="b")
@@ -1839,7 +1855,8 @@ class App(ctk.CTk):
                       command=lambda: self.delete_entry(e["id"])).grid(row=0, column=1, sticky="ew", padx=(5, 0))
         body = ctk.CTkFrame(p, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=(26, 6))
-        ctk.CTkLabel(body, image=ctk.CTkImage(look.picture(e, 288), size=(150, 150)), text="").pack(anchor="w")
+        pic = 150 if self._body.winfo_height() >= 540 * self._get_window_scaling() else 96            # in a low window the password line comes first
+        ctk.CTkLabel(body, image=ctk.CTkImage(look.picture(e, 288), size=(pic, pic)), text="").pack(anchor="w")
         ctk.CTkLabel(body, text=e["site"] if len(e["site"]) <= 60 else e["site"][:59] + "…", font=(UI, 28, "bold"), text_color=COLOR_TEXT, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w", pady=(8, 2))
         ctk.CTkLabel(body, text=self.use_line(e), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w")
 
@@ -1871,9 +1888,28 @@ class App(ctk.CTk):
 
     def copy_password(self, entry_id):
         e = self.entry(entry_id)
-        if e:
+        if not e:
+            return
+        if entry_id == self.selected and self.rerender == self.main_ui:
+            self.to_clipboard(e["pass"])
+            self._copied = (entry_id, time.time() + CLIPBOARD_SECONDS)
+        else:
             self.copy(e["pass"], "toast_pw")
-            self.used(entry_id)
+        self.used(entry_id)                                  # draws the details again, with the button that answers
+
+    def _copy_tick(self):
+        """The button of the details: red "Copy password", or green with the seconds left before the clipboard is cleared."""
+        if self._copy_job:
+            self.after_cancel(self._copy_job)
+            self._copy_job = None
+        b = getattr(self, "_copy_btn", None)
+        if b is None or not b.winfo_exists():
+            return
+        left = self._copied[1] - time.time() if self._copied and self._copied[0] == self.selected else 0
+        if left <= 0:
+            return b.configure(text=t("sheet_pw"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER)
+        b.configure(text=t("copied_btn", s=math.ceil(left)), fg_color=OK, hover_color=OK)
+        self._copy_job = self.after(250, self._copy_tick)
 
     def used(self, entry_id, by_browser=False):
         """Counts one use. Each computer or phone counts its own; the sizes of the tiles change at the next unlock."""
@@ -1890,10 +1926,29 @@ class App(ctk.CTk):
             self.show_panel()
 
     def delete_entry(self, entry_id):
-        if messagebox.askyesno(t("delete_title"), t("delete_msg")) and self.entry(entry_id):
-            self.vault.entries.remove(self.entry(entry_id))
-            self.persist()
-            self.refresh()
+        """Always asks first, with the same words as the phone. Only then the tile leaves and the others close the space."""
+        e = self.entry(entry_id)
+        if not e:
+            return
+        win = Window(self, t("delete_title"), "440x230")
+        ctk.CTkLabel(win, text=t("delete_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(26, 8))
+        name = e["site"] if len(e["site"]) <= 60 else e["site"][:59] + "…"
+        ctk.CTkLabel(win, text=t("delete_msg", s=name), text_color=COLOR_TEXT_SECONDARY, wraplength=380).pack(padx=24)
+        row = ctk.CTkFrame(win, fg_color="transparent")
+        row.pack(side="bottom", pady=(0, 24))
+
+        def go():
+            win.destroy()
+            now = self.entry(entry_id)
+            if now:
+                self.vault.entries.remove(now)
+                self.persist()
+                self.tiles.leave(entry_id, lambda: self.refresh(220))
+        ctk.CTkButton(row, text=t("cancel"), width=150, height=44, corner_radius=14, fg_color=COLOR_BORDER, text_color=COLOR_TEXT, command=win.destroy).pack(side="left", padx=6)
+        ctk.CTkButton(row, text=t("delete_btn"), width=150, height=44, corner_radius=14, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
+                      command=go).pack(side="left", padx=6)
+        win.bind("<Escape>", lambda _ev: win.destroy())
+        self._del_win = win                                      # for tests
 
     def entry_dialog(self, edit_id=None, prefill=None):
         """A new account, or the one with this id."""

@@ -29,7 +29,6 @@ CODE_SECONDS, CODE_TRIES, MAX_BROWSERS = 180, 5, 10
 
 # where each browser looks for the description of the host program
 LINUX = [".config/" + k for k in ("google-chrome", "chromium", "BraveSoftware/Brave-Browser", "microsoft-edge")]
-MACOS = ["Library/Application Support/" + k for k in ("Google/Chrome", "Chromium", "BraveSoftware/Brave-Browser", "Microsoft Edge")]
 WINDOWS = [r"Software\Google\Chrome", r"Software\Chromium", r"Software\BraveSoftware\Brave-Browser", r"Software\Microsoft\Edge"]
 
 
@@ -65,7 +64,7 @@ def _description(program: Path) -> str:
 
 
 def _places():
-    for base in MACOS if sys.platform == "darwin" else LINUX:
+    for base in LINUX:
         yield Path.home() / base
 
 

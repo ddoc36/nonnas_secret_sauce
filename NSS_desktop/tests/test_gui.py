@@ -98,9 +98,11 @@ def click(i):
 click(nf); assert app.selected == nf and "Netflix" in labels(app.panel)
 click(nf); assert app.selected is None and not app.panel.winfo_ismapped()
 click(gh); assert "Not used yet" in labels(app.panel)
+pw_line = app._panel_pw; assert pw_line.winfo_y() + pw_line.winfo_height() <= pw_line.master.winfo_height(), "the password line is not cut"
 app._panel_eye.invoke(); assert app._panel_pw.cget("text") == pw; app._panel_eye.invoke(); assert pw not in app._panel_pw.cget("text")
-btn(app.panel, "COPY PASSWORD").invoke(); pump(app); assert app.clipboard_get() == pw and not msgs and app._toast is not None   # toast, not a popup
-assert "Password copied" in labels(app._toast) and any(x.startswith("Clipboard clears in") for x in labels(app._toast)); shot(app, "5a_toast")
+btn(app.panel, "COPY PASSWORD").invoke(); pump(app); assert app.clipboard_get() == pw and not msgs   # the button answers, not a popup
+assert app._copy_btn.cget("text").startswith("✓ Copied, clears in ") and app._copy_btn.cget("fg_color") == main.OK; shot(app, "5a_copiata")
+app.to_clipboard("altro", wipe=False); app._copy_tick(); assert app._copy_btn.cget("text") == "Copy password"                    # something else is in the clipboard
 assert "Used 1 time" in labels(app.panel) and list(app.vault.entries[0]["use"].values()) == [[1, 0]]
 # tiles grow with use, up to a maximum, and only at the next unlock
 for _ in range(6): app.used(nf, True)
@@ -122,7 +124,15 @@ assert e["url"] == "github.com" and e["extra"] == "keep-me" and e["pass"] == pw 
 btn(app.panel, "EDIT").invoke(); pump(app)
 dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
 assert entry(dlg, "Website (optional), e.g. github.com").get() == "github.com"; dlg.destroy(); pump(app)
-answers["askyesno"] = False; btn(app.panel, "DELETE").invoke(); assert len(app.vault.entries) == 2; answers["askyesno"] = True
+btn(app.panel, "DELETE").invoke(); pump(app); assert "Delete GitHub? You cannot undo this." in labels(app._del_win) and len(app.vault.entries) == 2; shot(app, "5d_elimina")
+btn(app._del_win, "CANCEL").invoke(); pump(app); assert len(app.vault.entries) == 2 and not app._del_win.winfo_exists()          # nothing goes without a yes
+app.vault.entries.append({"site": "Prova", "user": "p", "pass": "x", "logo": None}); app.persist(); app.refresh(); pr = app.vault.entries[-1]["id"]
+app.select(pr); pump(app); btn(app.panel, "DELETE").invoke(); pump(app); btn(app._del_win, "DELETE").invoke(); pump(app, 40)
+assert set(app.tiles.boxes) == {gh, nf} and app.entry(pr) is None and not app.panel.winfo_ismapped(); app.select(gh); pump(app)
+# movements end with every tile in its place, also when they are interrupted
+app.tiles.arrive(); pump(app, 3); app.tiles.slide(-22); pump(app, 2); app.refresh(200); pump(app, 40)
+for i, (x, y, w, h) in app.tiles.boxes.items():
+    assert app.tiles.canvas.bbox("t" + i)[:2] == (x, y) and app.tiles.canvas.itemcget("t" + i, "state") != "hidden"
 # many accounts scroll, a narrow window shows the details in place of the pantry, and every window has the NSS icon
 for places in (look.slots([2, 1, 1] + [0] * 40, c) for c in (2, 4)):
     cells = [(x + a, y + b) for x, y, w, h in places for a in range(w) for b in range(h)]; assert len(cells) == len(set(cells)), "no tile covers another"
@@ -180,7 +190,7 @@ def drained():                                                                  
         pump(app, 1)
     print(f"sauce gone in {time.time() - start:.1f}s")
 # last 10 seconds: the sauce rises; a movement makes it drain and the vault stays open
-app.last_activity = time.time() - 295; app._check_idle(); pump(app, 40); assert app._rise is not None and app.vault is not None
+app.last_activity = time.time() - 291; app._check_idle(); pump(app, 40); assert app._rise is not None and app.vault is not None
 shot(app, "8b_sauce_rising")
 app._touch(); drained(); assert app.vault is not None
 # it reaches the top: the app locks under the sauce, then the sauce drains and shows the unlock screen

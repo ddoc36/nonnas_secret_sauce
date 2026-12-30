@@ -90,9 +90,9 @@ for L in (5, 12, 20, 64):
 assert len({vt.generate_password() for _ in range(1000)}) == 1000
 
 # percorso
-os.environ["NSS_VAULT_FILE"] = "/tmp/x/vault.json"; assert str(vt.vault_path()) == "/tmp/x/vault.json"
-os.environ["DNM_VAULT_FILE"] = "/tmp/old/vault.json"; assert str(vt.vault_path()) == "/tmp/x/vault.json"   # NSS_ wins over the old name
-del os.environ["NSS_VAULT_FILE"]; assert str(vt.vault_path()) == "/tmp/old/vault.json"                   # the old name still works
+os.environ["NSS_VAULT_FILE"] = "/tmp/x/vault.json"; assert vt.vault_path().as_posix() == "/tmp/x/vault.json"
+os.environ["DNM_VAULT_FILE"] = "/tmp/old/vault.json"; assert vt.vault_path().as_posix() == "/tmp/x/vault.json"   # NSS_ wins over the old name
+del os.environ["NSS_VAULT_FILE"]; assert vt.vault_path().as_posix() == "/tmp/old/vault.json"                   # the old name still works
 del os.environ["DNM_VAULT_FILE"]; print("path default:", vt.vault_path())
 # an existing vault from the old "DNM Vault" folder keeps being used until a new one exists
 import tempfile, pathlib

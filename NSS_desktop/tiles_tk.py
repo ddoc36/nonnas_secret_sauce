@@ -3,9 +3,10 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 import customtkinter as ctk
-from PIL import ImageTk
+from PIL import Image, ImageTk
 
 import look
+import motion
 
 GAP, RADIUS, PAD = 14, 26, 18
 PICTURE = {2: 190, 1: 124, 0: 92}               # the pasta in the large, medium and small tile
@@ -22,6 +23,7 @@ class Tiles(ctk.CTkFrame):
         self.canvas.configure(yscrollcommand=self._scrolled)
         self.canvas.pack(side="left", fill="both", expand=True)
         self.entries, self.sizes, self.selected, self.boxes, self._keep, self._job, self._size = [], [], None, {}, [], None, None
+        self._off, self._art, self._stop = {}, {}, None         # tiles on their way: {id: (dx, dy)}; their pictures; how to stop them
         self.canvas.bind("<Configure>", lambda ev: self._size != (ev.width, ev.height) and self._later())
         for ev, step in (("<Left>", -1), ("<Right>", 1), ("<Up>", -1), ("<Down>", 1)):
             self.canvas.bind(ev, lambda _e, s=step: self._move(s))
@@ -45,18 +47,84 @@ class Tiles(ctk.CTkFrame):
             self.after_cancel(self._job)
         self._job = self.after(30, self.draw)
 
-    def show(self, items, selected):
-        """items: [(entry, size)] from the most used down; selected: the id of an entry."""
+    def show(self, items, selected, was=None, ms=0, arrive=False):
+        """items: [(entry, size)] from the most used down; selected: the id of an entry.
+        was, ms: the tiles glide from those places (see places). arrive: they come in one after the other (just unlocked)."""
         self.entries, self.sizes, self.selected = [e for e, _ in items], [s for _, s in items], selected
         self.draw()
+        if arrive:
+            self.arrive()
+        elif was:
+            self.glide(was, ms)
+
+    # -- movement: every tile is drawn at its final place, then moved back and brought there
+    def places(self):
+        """Where the tiles are now, also in the middle of a movement."""
+        return {i: (b[0] + self._off.get(i, (0, 0))[0], b[1] + self._off.get(i, (0, 0))[1]) for i, b in self.boxes.items()}
+
+    def _put(self, i, dx, dy):
+        x, y = self._off.get(i, (0, 0))
+        dx, dy = round(dx), round(dy)
+        if (dx, dy) != (x, y):
+            self.canvas.move("t" + i, dx - x, dy - y)
+            self._off[i] = (dx, dy)
+
+    def glide(self, was, ms):
+        far = {i: (was[i][0] - b[0], was[i][1] - b[1]) for i, b in self.boxes.items() if i in was}
+        far = {i: d for i, d in far.items() if d != (0, 0)}
+        if not far or not motion.allowed():
+            return
+
+        def step(now):
+            left = 1 - motion.ease(now / ms)
+            for i, (dx, dy) in far.items():
+                self._put(i, dx * left, dy * left)
+        self._stop = motion.run(self.canvas, ms, step)
+
+    def slide(self, dx, ms=180):
+        self.glide({i: (x + dx, y) for i, (x, y, _w, _h) in self.boxes.items()}, ms)
+
+    def arrive(self):
+        ids, k = list(self.boxes)[:12], self._get_widget_scaling()
+        if not motion.allowed():
+            return
+        for i in ids:
+            self.canvas.itemconfigure("t" + i, state="hidden")
+
+        def step(now):
+            for n, i in enumerate(ids):
+                p = (now - min(n, 7) * 35) / 240
+                if p >= 0:
+                    self.canvas.itemconfigure("t" + i, state="normal")
+                    self._put(i, 0, 18 * k * (1 - motion.ease(p)))
+        self._stop = motion.run(self.canvas, 7 * 35 + 240, step)
+
+    def leave(self, i, done):
+        """The tile gets smaller and goes away, then done()."""
+        tag, box, im = "t" + i, self.boxes.get(i), self._art.get(i)
+        if not box or not im or not motion.allowed() or not self.canvas.winfo_ismapped():
+            return done()
+        c, (x, y, w, h) = self.canvas, box
+        c.delete(tag)
+        shown = c.create_image(x + w / 2, y + h / 2, tags="leaving")
+
+        def step(now):
+            s = 1 - .4 * now / 120
+            small = im.resize((max(1, round(w * s)), max(1, round(h * s))), Image.BILINEAR)
+            small.putalpha(small.getchannel("A").point(lambda a: round(a * (1 - now / 120))))
+            self._leaving = ImageTk.PhotoImage(small)
+            c.itemconfigure(shown, image=self._leaving)
+        self._stop = motion.run(c, 120, step, done)
 
     def draw(self):
         if self._job:
             self.after_cancel(self._job)
             self._job = None
+        if self._stop:
+            self._stop()
         c, k = self.canvas, self._get_widget_scaling()
         c.delete("all")
-        self._keep, self.boxes = [], {}
+        self._keep, self.boxes, self._off, self._art = [], {}, {}, {}
         W, H = c.winfo_width(), c.winfo_height()
         self._size = (W, H)
         if W < 80 or not self.entries:
@@ -83,6 +151,7 @@ class Tiles(ctk.CTkFrame):
         art = look.picture(e, pic)
         im.alpha_composite(art, (max(0, w - pic - round(16 * k)), max(0, h - pic - round(12 * k))))
         photo = ImageTk.PhotoImage(im)
+        self._art[e["id"]] = im
         self._keep.append(photo)
         c.create_image(x, y, image=photo, anchor="nw", tags=tag)
         room, px = w - 2 * PAD * k, round(NAME[size if grown else 0] * k)

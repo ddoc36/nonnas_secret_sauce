@@ -2,7 +2,7 @@
 
 browser extension  <-- stdin / stdout -->  this program  <-- private pipe on this computer -->  NSS (browser_link.py)
 
-It keeps nothing and decides nothing: it passes messages on. No network: the pipe is a Unix socket on Linux and macOS and
+It keeps nothing and decides nothing: it passes messages on. No network: the pipe is a Unix socket on Linux and
 a named pipe on Windows. Its random address and key are written by NSS, at every start, in a folder only you can open.
 """
 import json
