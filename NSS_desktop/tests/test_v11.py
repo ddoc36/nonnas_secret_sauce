@@ -96,7 +96,7 @@ box.insert(0, "nope"); pump(app); ok(b.cget("state") == "disabled", "wrong word:
 box.delete(0, "end"); box.insert(0, "delete"); pump(app); ok(b.cget("state") == "normal", "DELETE typed: button on")
 b.invoke(); pump(app)
 ok(not vt.vault_path().exists() and not vt.vault_path().with_suffix(".bak").exists() and not (tmp / "settings.json").exists(), "vault, copies and settings deleted")
-ok(app.vault is None and any(isinstance(x, ctk.CTkEntry) and x.cget("placeholder_text") == "Repeat Master Password" for x in walk(app)), "back to the first setup")
+ok(app.vault is None and any(getattr(x, "title", None) == "This is my first device" for x in walk(app)), "back to the first setup")
 ok(bk.exists(), "the backup file elsewhere is kept")
 
 # ---------- 7. a 1.0 vault: new codes shown, then two-code recovery

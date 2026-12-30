@@ -130,7 +130,7 @@ def sign_in(page_text="NSS", cancelled=lambda: False, open_page=webbrowser.open)
     try:
         open_page(AUTH + "?" + urllib.parse.urlencode({
             "client_id": c["id"], "redirect_uri": redirect, "response_type": "code", "scope": SCOPE, "state": state,
-            "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "consent"}))
+            "code_challenge": challenge, "code_challenge_method": "S256", "access_type": "offline", "prompt": "select_account consent"}))
         end = time.time() + SIGN_IN_SECONDS
         while not answer:
             if cancelled() or time.time() > end:

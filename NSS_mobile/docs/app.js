@@ -17,6 +17,10 @@ const LOCK_KEY = "dnm_autolock";
 const GROW_KEY = "nss_grow";                // "off": all the tiles are equal
 const AUTO_KEY = "nss_drive_auto";          // "off": Google Drive only with "Sync now"
 const DEVICE_KEY = "nss_device";            // a random name, for the counters of this phone
+const NEWS_KEY = "nss_news";                // "on" or "off": a notice when a new version is out (missing: never asked)
+const NEWS_AT = "nss_news_at", NEWS_TAG = "nss_news_tag";      // when GitHub answered, and the last release it named
+const PAYPAL = "https://www.paypal.com/donate/?hosted_button_id=39GDXY6BY2QYQ";  // for example "https://paypal.me/yourname" (everybody can read it). Empty: no donation button anywhere
+const PAY_AT = "nss_pay_at";                // when the weekly donation notice was last shown
 const SVG_NS = "http://www.w3.org/2000/svg";
 const AUTOLOCK = { 1: 60, 5: 300, 10: 600, 15: 900, 30: 1800, off: 0 };   // key -> seconds of inactivity (off: never, after a warning)
 const APP_VERSION = "2.1.0";
@@ -55,7 +59,8 @@ const withEye = (inp) => {                   // password box with a show / hide 
   });
   return h("div", { class: "pwwrap" }, inp, eye);
 };
-const mount = (...nodes) => document.getElementById("app").replaceChildren(...nodes);
+let goBack = null;                           // what Android's Back button does on this screen (first run)
+const mount = (...nodes) => { goBack = null; document.getElementById("app").replaceChildren(...nodes); document.body.classList.toggle("in-setup", !!document.querySelector("#app > .setup")); };
 const pause = (ms = 40) => new Promise((r) => setTimeout(r, ms));    // lets the screen repaint before Argon2 runs
 const errText = (e, fallback) => (e instanceof VaultError ? t("err_" + e.message) : fallback);
 
@@ -104,6 +109,84 @@ function opened(v) {
   seen = load();
   sizes = null;
   lastActivity = Date.now();
+  newsHidden = payOpen = false;              // "Later" lasts until NSS is opened again
+  newsCheck();
+}
+
+// ------------------------------------------------------------------ is there a new version? (Android app: News.java)
+let newsHidden = false, newsBusy = false;
+const canNews = () => !!native()?.news;
+const kept = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
+const keep = (key, value) => { try { localStorage.setItem(key, value); } catch { /* nothing to do */ } };
+/** "v2.10.0" -> [2, 10, 0], or null if it is not a version. */
+const versionOf = (tag) => { const m = /^v?(\d{1,4})\.(\d{1,4})(?:\.(\d{1,4}))?$/.exec(tag ?? ""); return m && m.slice(1).map((x) => Number(x ?? 0)); };
+/** The number to show if "tag" is newer than this NSS, otherwise "". */
+function newerThanThis(tag) {
+  const a = versionOf(tag), b = versionOf(APP_VERSION), i = a ? a.findIndex((x, k) => x !== b[k]) : -1;
+  return i >= 0 && a[i] > b[i] ? a.join(".") : "";
+}
+/** Once a day, if the person said yes. byHand: now, and with an answer in any case. */
+async function newsCheck(byHand = false) {
+  const age = Date.now() - Number(kept(NEWS_AT) ?? 0);
+  if (newsBusy || !canNews() || (!byHand && (kept(NEWS_KEY) !== "on" || (age >= 0 && age < 86400000) || autofillCtx()?.mode === "fill"))) return;
+  newsBusy = true;
+  let tag = "";
+  try { tag = await appCall((key) => native().news(key), 40000); } catch { /* no network: it is not a problem */ }
+  newsBusy = false;
+  if (!versionOf(tag)) tag = "";
+  if (tag) { keep(NEWS_TAG, tag); keep(NEWS_AT, Date.now()); drawNews(); }
+  if (!byHand || !vault) return;
+  const v = newerThanThis(tag);
+  if (v) { if (await confirmBox(t("st_news"), t("news_ask", { v }), t("news_see"))) openNews(); }
+  else if (tag) toast(t("news_none"));
+  else await info(t("st_news"), t("news_fail"));
+}
+/** "Offer a pack of pasta": the PayPal page, in the browser. NSS never sees the payment. */
+const canPay = () => /^https:\/\/(paypal\.me|www\.paypal\.com)\//.test(PAYPAL);
+function payButton(then) {
+  return h("button", { type: "button", class: "primary big pay", onclick: () => {
+    tripOut();
+    if (native()) { try { native().openPayPal(PAYPAL); } catch { /* nothing to do */ } } else window.open(PAYPAL, "_blank", "noopener");
+    then?.();
+  } }, iconSpan("paypal"), h("span", {}, t("pay_btn")));
+}
+let payOpen = false;
+/** The notice above the accounts: once a week, until it is closed or NSS locks. Never together with the one of a new version. */
+function drawPay() {
+  const box = document.getElementById("pay");
+  if (!box) return;
+  const now = Date.now(), at = Number(kept(PAY_AT) ?? NaN);
+  if (canPay() && !(at <= now)) keep(PAY_AT, now);                          // the first week starts at the first use
+  const free = canPay() && document.getElementById("news").hidden;
+  if (free && !payOpen && now - at >= 7 * 86400000) { payOpen = true; keep(PAY_AT, now); }
+  box.hidden = !free || !payOpen;
+  const close = () => { payOpen = false; drawPay(); };
+  box.replaceChildren(...(box.hidden ? [] : [h("b", {}, t("pay_title")), h("p", {}, t("pay_text")), h("div", { class: "stack" }, payButton(close), btn(t("pay_no"), "", close))]));
+}
+/** Everything is ready. The only page of the first run that mentions the donation. */
+function endPage(hello) {
+  if (!vault || !canPay()) return Promise.resolve(false);
+  return new Promise((done) => setupPage({}, logoStage(130), ...heading(hello || t("end_title"), t("end_text")), h("div", { class: "stack" },
+    btn(t("end_go"), "primary big", () => done(true)), h("p", { class: "muted" }, t("pay_free")), payButton())));
+}
+function openNews() { tripOut(); try { native().openReleases(); } catch { /* nothing to do */ } }
+/** The notice above the accounts. It comes back every time NSS is opened, until the new version is installed. */
+function drawNews() {
+  const box = document.getElementById("news"), v = newerThanThis(kept(NEWS_TAG));
+  if (!box) return;
+  box.hidden = !v || newsHidden || !canNews() || kept(NEWS_KEY) !== "on";
+  box.replaceChildren(...(box.hidden ? [] : [h("b", {}, t("news_out", { v })), h("p", {}, t("news_have", { v: APP_VERSION })),
+    h("div", { class: "two" }, btn(t("news_see"), "primary", openNews), btn(t("later"), "", () => { newsHidden = true; drawNews(); }))]));
+  drawPay();
+}
+/** The last question of the first run, on every device. */
+function newsQuestion() {
+  if (!vault || !canNews() || kept(NEWS_KEY)) return Promise.resolve();
+  return new Promise((done) => {
+    const answer = (value) => () => { keep(NEWS_KEY, value); newsCheck(); done(); };
+    setupPage({}, bigIcon("bell"), ...heading(t("news_title"), t("news_text")), h("div", { class: "stack" }, h("p", { class: "note" }, t("news_note")),
+      btn(t("news_yes"), "primary big", answer("on")), btn(t("news_no"), "outline big", answer("off")), h("p", { class: "muted" }, t("news_change"))));
+  });
 }
 
 // ------------------------------------------------------------------ Google Drive (Android app)
@@ -113,12 +196,14 @@ let driveCount = 0;
 window.nssDrive = (r) => { const w = driveWaiting.get(r?.id); driveWaiting.delete(r?.id); w?.(r); };      // called by the app
 const canDrive = () => !!native()?.drive;
 const driveAccount = () => { try { return native()?.driveAccount?.() ?? ""; } catch { return ""; } };
-function driveCall(op, id = "", text = "") {
+const driveCall = (op, id = "", text = "") => appCall((key) => native().drive(op, id, text, key), op === "connect" ? 600000 : 60000);   // connect: a person is choosing an account, no hurry
+/** Asks the Android side something that takes time: ask(key) starts it, and the answer comes to window.nssDrive with that key. */
+function appCall(ask, ms) {
   return new Promise((resolve, reject) => {
-    const key = ++driveCount, people = op === "connect";                   // the person is choosing an account: no hurry
-    const timer = setTimeout(() => { driveWaiting.delete(key); reject(new DriveError("offline")); }, people ? 600000 : 60000);
+    const key = ++driveCount;
+    const timer = setTimeout(() => { driveWaiting.delete(key); reject(new DriveError("offline")); }, ms);
     driveWaiting.set(key, (r) => { clearTimeout(timer); if (r.ok) resolve(r.value); else reject(new DriveError(r.error || "server")); });
-    try { native().drive(op, id, text, key); } catch { driveWaiting.delete(key); clearTimeout(timer); reject(new DriveError("server")); }
+    try { ask(key); } catch { driveWaiting.delete(key); clearTimeout(timer); reject(new DriveError("server")); }
   });
 }
 const driveAuto = () => { try { return localStorage.getItem(AUTO_KEY) !== "off"; } catch { return true; } };
@@ -260,6 +345,7 @@ window.nssAway = (gone) => {                               // called by the Andr
 window.nssBack = () => {
   const d = [...document.querySelectorAll("dialog[open]")].pop();
   if (d) { if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); return true; }
+  if (goBack) { goBack(); return true; }
   if (rerender === settingsScreen) { mainScreen(true); return true; }
   return false;
 };
@@ -390,6 +476,11 @@ const quickStatus = () => { try { return native()?.bioQuickStatus?.() ?? "unsupp
 /** "strong" (fingerprint or secure face), "quick" (any face or fingerprint Android accepts) or "" (password only). */
 const bioMode = () => {
   try { const n = native(); if (!n) return ""; return n.bioMode ? n.bioMode() : n.bioStatus?.() === "on" ? "strong" : ""; } catch { return ""; }
+};
+/** What this phone can use, among those saved in it: "f" fingerprint, "v" face, "fv" both, "" nothing. */
+const bioKinds = () => {
+  try { if (native()?.bioKinds) return native().bioKinds(); } catch { /* nothing to do */ }
+  return bioStatus() === "off" ? "f" : quickStatus() === "off" ? "v" : "";
 };
 function bioAsk(method, ...args) {
   return new Promise((resolve) => {
@@ -585,24 +676,24 @@ function putInPlace(v, src) {
   return t("restore_done");
 }
 
-/** The window behind the Help button. first: "menu" or "restore" (first start, Settings). */
-function helpWindow(first = "menu") {
+/** The window behind the Help button. first: "menu" or "restore" (Settings). found: the vault of the first run that has to be opened. */
+function helpWindow(first = "menu", found = null) {
   return dialog((d, done) => {
     const box = h("div", { class: "sheet" });
     d.append(box);
-    let src = null;                            // the backup being restored
+    let src = found;                           // the backup being restored
     const page = (title, ...kids) => box.replaceChildren(h("h2", {}, title), ...kids.filter(Boolean));
     const fileLine = () => (src ? h("p", {}, h("b", {}, t("restore_file", { f: src.name }))) : null);
-    const back = () => btn(t("back"), "link", () => (src ? restore() : menu()));
+    const back = () => btn(t("back"), "link", () => (src && !found ? restore() : menu()));
     const onEnter = (go, ...els) => els.forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); }));
     const code = (label) => input(t(label), "text", { autocapitalize: "characters" });
 
     function menu() {
-      src = null;
+      src = found;
       const opt = (icon, title, need, go) => h("button", { type: "button", class: "opt" + (icon === "backup" ? " hot" : ""), onclick: go }, iconSpan(icon),
         h("span", { class: "st-text" }, h("span", { class: "st-title" }, t(title)), h("span", { class: "st-sub" }, t("need", { x: t(need) }))));
       page(t("help_title"), opt("password", "forgot_pw", "forgot_need", forgot), opt("authenticator", "lost_auth", "auth_need", lostAuth),
-        autofillCtx() ? null : opt("backup", "restore_title", "restore_need", restore), btn(t("close"), "link", () => done(null)));
+        autofillCtx() || found ? null : opt("backup", "restore_title", "restore_need", restore), btn(t("close"), "link", () => done(null)));
     }
 
     function lostAuth() {
@@ -676,7 +767,7 @@ function helpWindow(first = "menu") {
         first === "menu" ? btn(t("back"), "link", menu) : btn(t("close"), "link", () => done(null)));
     }
     ({ menu, restore })[first]();
-  }).then((r) => { if (driveFresh) { driveFresh = false; driveCall("forget").catch(() => {}); } return r; });      // nothing was restored
+  }).then((r) => { if (!found) dropDrive(); return r; });      // nothing was restored
 }
 
 async function login(recovery, pw, getCode, button, src = phoneVault()) {
@@ -718,9 +809,20 @@ async function login(recovery, pw, getCode, button, src = phoneVault()) {
   await new Promise((r) => setTimeout(r, Math.max(0, minWait - (Date.now() - started))));
   hideCooking();
   closeDialogs();
-  if (restored) await info(t("restore_title"), restored);
+  if (restored && !src.first) await info(t("restore_title"), restored);
   if (recovery) await info(t("recovery_title"), t("recovery_used", { n: left }));
   if (v.newCodes) await migrated(v);
+  if (src.first) return arrived();
+  afterLogin();
+}
+
+/** First run: the vault of another device is now here too. */
+async function arrived() {
+  await wayIn();
+  await newsQuestion();
+  const said = await endPage(t("first_done"));
+  if (!vault) return;
+  if (!said) toast(t("first_done"));
   afterLogin();
 }
 
@@ -733,14 +835,13 @@ async function migrated(v) {
   await showCodes(codes, t("codes_new_title"), t("migr_text") + (bio ? "\n\n" + t("migr_bio") : ""));
 }
 
-/** Shows recovery codes once, with a copy button and an "I've saved them" check. */
+/** Shows recovery codes once, with Copy, Print and an "I've saved them" check. */
 function showCodes(codes, title, text) {
   return dialog((d, done) => {
     const ok = btn(t("done"), "primary big", () => done(true), { disabled: true });
     const saved = h("input", { type: "checkbox", onchange: () => { ok.disabled = !saved.checked; } });
-    const copyBtn = btn(t("copy"), "", async () => { await copy(codes.join("\n"), "toast_codes", true); copyBtn.textContent = t("copied"); });
     d.addEventListener("cancel", (e) => e.preventDefault());           // Esc / Back cannot skip them
-    d.append(sheet(h("h2", {}, title), h("p", {}, text), h("pre", { class: "codes" }, codes.join("\n")), copyBtn,
+    d.append(sheet(h("h2", {}, title), h("p", {}, text), ...codesKit(codes),
       h("label", { class: "check" }, saved, t("saved_check")), ok));
   });
 }
@@ -764,9 +865,10 @@ function newPasswordScreen(v, two, src) {
     catch { hideCooking(); go.disabled = false; return info(t("error"), t("save_err")); }
     hideCooking();
     opened(v);
-    if (restored) await info(t("restore_title"), restored);
+    if (restored && !src.first) await info(t("restore_title"), restored);
     if (v.newCodes) await migrated(v);                     // a vault of NSS 1.1: every old code was replaced
     else await info(t("newpw_title"), t(two ? "newpw_done2" : "newpw_done", { n: left }));
+    if (src.first) return arrived();
     afterLogin();
   });
   mount(h("div", { class: "center login reveal" },
@@ -775,35 +877,159 @@ function newPasswordScreen(v, two, src) {
     h("div", { class: "stack" }, withEye(p1), withEye(p2), go)));
 }
 
-// ------------------------------------------------------------------ first run
+// ------------------------------------------------------------------ first run: one thing at a time
+/** An empty page: Back at the top left, how far we are at the top right. */
+function setupPage({ step = 0, total = 0, back = null, lang = false }, ...kids) {
+  if (!lang) rerender = null;
+  mount(h("div", { class: "setup" },
+    h("div", { class: "setup-top" }, back ? btn("‹ " + t("back"), "link", back) : h("span"),
+      total ? h("div", { class: "prog" }, ...Array.from({ length: total }, (_, i) => h("i", { class: i < step ? "on" : "" })), h("span", {}, t("step_of", { n: step, m: total })))
+        : lang ? langSelect() : null),
+    h("div", { class: "setup-mid reveal" }, ...kids)));
+  goBack = back;
+  scrollTo(0, 0);
+}
+const heading = (text, sub) => [h("h1", { class: "title" }, text), sub ? h("p", { class: "muted" }, sub) : null];
+const bigIcon = (icon) => { const s = iconSpan(icon); s.classList.add("badge"); return s; };
+/** Big buttons side by side: [icon, title, what happens, onclick]. */
+const choices = (...list) => h("div", { class: "choices" }, ...list.map(([icon, title, sub, go]) =>
+  h("button", { type: "button", class: "choice", onclick: go }, iconSpan(icon), h("b", {}, title), h("span", {}, sub))));
+
+/** The first question: a new vault, or the one that is already on another device? */
 function setupScreen() {
   rerender = setupScreen;
+  dropDrive();
+  setupPage({ lang: true }, logoStage(130), ...heading(t("first_title"), t("first_ask")),
+    choices(["pantry", t("first_new"), t("first_new_sub"), () => passwordScreen()], ["cloud", t("first_have"), t("first_have_sub"), findScreen]),
+    btn(t("first_file"), "link", fromFile));
+}
+
+// -- the vault is already on another device
+let dropping = Promise.resolve();
+/** The Google account connected to look for a vault is not wanted any more. */
+function dropDrive() {
+  if (!driveFresh) return;
+  driveFresh = false;
+  dropping = driveCall("forget").catch(() => {});
+}
+function findScreen() {
+  dropDrive();
+  const file = ["backup", t("find_file"), t("find_file_sub"), fromFile];
+  setupPage({ step: 1, total: 2, back: setupScreen }, ...heading(t("find_title"), canDrive() ? "" : t("find_nodrive")),
+    canDrive() ? choices(["cloud", t("gd_title"), t("find_drive_sub"), () => fromDrive()], file) : choices(file));
+}
+function fromFile() {
+  pickFile(".json,application/json", async (file) => {
+    let src;
+    try { const text = await file.text(); parseBlob(text); src = backupVault(text, file.name); }
+    catch (e) { return info(t("error"), errText(e, t("file_read_err"))); }
+    dropDrive();
+    unlockScreen(src, "unlock_file");
+  });
+}
+async function fromDrive(other = false) {
+  if (other) dropDrive();
+  await dropping;
+  if (!driveAccount() && !(await driveConnect())) return;
+  driveFresh = true;
+  setupPage({ step: 1, total: 2 }, ...heading(t("find_wait")));
+  try {
+    const f = await driveCall("find");
+    if (!f) return noVaultScreen();
+    const text = await driveCall("read", f.id);
+    parseBlob(text);
+    unlockScreen(backupVault(text, "Google Drive"), "unlock_drive");
+  } catch (e) {
+    findScreen();
+    await (e instanceof DriveError ? driveError(e) : info(t("error"), errText(e, t("file_read_err"))));
+  }
+}
+function noVaultScreen() {
+  setupPage({ step: 1, total: 2, back: findScreen }, ...heading(t("none_title"), t("none_text")),
+    h("div", { class: "stack" }, btn(t("none_retry"), "primary big", () => fromDrive(true)), btn(t("none_file"), "outline big", fromFile),
+      btn(t("none_new"), "link", () => passwordScreen())));
+}
+/** The vault was found: its own password and its own Authenticator open it. */
+function unlockScreen(src, where) {
+  src.first = true;
+  const pw = input(t("unlock_pw"), "password"), boxes = codeBoxes(() => go.click());
+  const go = btn(t("unlock_go"), "primary big", () => login(false, pw, boxes.value, go, src));
+  pw.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
+  setupPage({ step: 2, total: 2, back: findScreen }, ...heading(t("unlock_title"), t(where)),
+    h("div", { class: "stack" }, withEye(pw), h("b", {}, t("unlock_code")), boxes.el, h("p", { class: "note" }, t("unlock_note")), go,
+      btn(t("unlock_lost"), "link", () => helpWindow("menu", src))));
+}
+
+// -- a new vault
+function passwordScreen(typed = "") {
+  dropDrive();
+  const total = canDrive() ? 4 : 3;
   const p1 = input(t("master_pw"), "password", { autocomplete: "new-password" });
   const p2 = input(t("repeat_pw"), "password", { autocomplete: "new-password" });
-  const next = async () => {
-    if (p1.value.length < MIN_PASSWORD) return info(t("password"), t("pw_short", { n: MIN_PASSWORD }));
-    if (passwordWeakness(p1.value)) return info(t("password"), t("pw_weak"));
-    if (p1.value !== p2.value) return info(t("password"), t("pw_mismatch"));
+  p1.value = p2.value = typed;
+  const next = () => {
     const pwd = p1.value;
-    rerender = null;                         // no language menu during the Authenticator setup
-    const box = h("div", { class: "center" });
-    mount(box);
-    enroll(box, async (secret, codes) => {
-      try {
-        opened(await Vault.create(pwd, secret, codes, store));
-        navigator.storage?.persist?.();      // asks the browser not to delete the data
-      } catch { return info(t("error"), t("create_failed")); }
-      mainScreen();
-    });
+    if (pwd.length < MIN_PASSWORD) return info(t("password"), t("pw_short", { n: MIN_PASSWORD }));
+    if (passwordWeakness(pwd)) return info(t("password"), t("pw_weak"));
+    if (pwd !== p2.value) return info(t("password"), t("pw_mismatch"));
+    enroll((n, back, ...kids) => setupPage({ step: n + 1, total, back: back ?? (() => passwordScreen(pwd)) }, h("div", { class: "stack" }, ...kids)),
+      async (secret, codes) => {
+        try {
+          opened(await Vault.create(pwd, secret, codes, store));
+          navigator.storage?.persist?.();      // asks the browser not to delete the data
+        } catch { return info(t("error"), t("create_failed")); }
+        if (canDrive()) devicesScreen(); else lastStep();
+      }, t("next"));
   };
-  mount(helpButton(() => helpWindow("restore")), langSelect("lang"), h("div", { class: "center login reveal" },
-    logoStage(),
-    h("div", { class: "brand" }, "NSS"),
-    h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
-    h("div", { class: "stack" },
-      h("p", { class: "muted" }, t("setup_intro", { n: MIN_PASSWORD })),
-      withEye(p1), withEye(p2), btn(t("continue"), "green big", next),
-      btn(t("import_setup"), "link", () => helpWindow("restore")))));
+  p1.addEventListener("keydown", (e) => { if (e.key === "Enter") p2.focus(); });
+  p2.addEventListener("keydown", (e) => { if (e.key === "Enter") next(); });
+  setupPage({ step: 1, total, back: setupScreen }, ...heading(t("pw_title"), t("pw_text", { n: MIN_PASSWORD })),
+    h("div", { class: "stack" }, withEye(p1), withEye(p2), btn(t("next"), "primary big", next)));
+}
+/** The vault exists: from here nothing can be lost. */
+function devicesScreen() {
+  const go = btn(t("more_go"), "primary big", async () => {
+    go.disabled = true;
+    const ok = await driveConnect();
+    go.disabled = false;
+    if (!ok || !vault) return;
+    sync.reset();
+    toast(t("gd_connected"));
+    lastStep();
+  });
+  setupPage({ step: 4, total: 4 }, bigIcon("cloud"), ...heading(t("more_title"), t("more_text")), h("div", { class: "stack" }, go, btn(t("later"), "link", lastStep)));
+}
+async function lastStep() {
+  await wayIn();
+  await newsQuestion();
+  await endPage();
+  if (vault) mainScreen();
+}
+
+/** The last question, only on a phone that has them: fingerprint or face? The Master Password was just typed: it is not asked again. */
+function wayIn() {
+  const kinds = bioKinds(), finger = kinds.includes("f"), face = kinds.includes("v");
+  if (!vault?.dekRaw || (!finger && !face)) return Promise.resolve();
+  return new Promise((done) => {
+    const on = async (quick) => {
+      const r = await bioAsk(quick ? "bioEnableQuick" : "bioEnable", toB64(vault.dekRaw), t("bio_title"), t(quick ? "quick_sub_enable" : "bio_sub_enable"), t("cancel"));
+      if (!vault) return;                                    // locked in the meantime
+      if (!r.ok) return bioError(r, quick);
+      toast(t(quick ? "quick_on_toast" : "bio_on_toast"));
+      done();
+    };
+    const useFinger = () => on(false);
+    const later = () => [btn(t("way_later"), "link", () => done()), h("p", { class: "muted" }, t("way_change"))];
+    const ask = () => (finger && face
+      ? setupPage({}, ...heading(t("way_title"), t("way_text")),
+        choices(["finger", t("way_finger"), t("way_finger_sub"), useFinger], ["glance", t("way_face"), t("way_face_sub"), warn]), ...later())
+      : setupPage({}, bigIcon(finger ? "finger" : "glance"), ...heading(t(finger ? "way_finger_q" : "way_face_q"), t("way_text")),
+        h("div", { class: "stack" }, btn(t(finger ? "way_finger_on" : "way_face_on"), "primary big", finger ? useFinger : warn), ...later())));
+    const warn = () => setupPage({ back: ask }, bigIcon("glance"), ...heading(t("way_warn"), t("way_warn_text")),
+      h("div", { class: "stack" }, btn(t("way_face_on"), "primary big", () => on(true)),
+        finger ? h("div", { class: "two" }, btn(t("way_later"), "outline big", () => done()), btn(t("way_use_finger"), "outline big", useFinger)) : btn(t("way_later"), "link", () => done())));
+    ask();
+  });
 }
 
 function qrSvg(text) {                       // QR code as SVG, always black on white
@@ -828,42 +1054,82 @@ function qrSvg(text) {                       // QR code as SVG, always black on 
   return svg;
 }
 
-/** Two steps inside 'box': QR code + code confirmation, then recovery codes.
- *  Calls onDone(secret, codes) only when the user is finished. */
-function enroll(box, onDone) {
-  const secret = newSecret();
+// -- the recovery codes, with Copy and Print under them
+function codesKit(codes) {
+  const note = h("p", { class: "muted", role: "status", hidden: true });
+  const say = (key) => { note.hidden = false; note.textContent = t(key); };
+  const small = (icon, go) => h("button", { type: "button", class: "outline", onclick: go }, iconSpan(icon), h("span", {}, t(icon)));
+  const copyBtn = small("copy", async () => { await copy(codes.join("\n"), "toast_codes", true); copyBtn.lastElementChild.textContent = t("copied"); say("copy_note"); });
+  return [h("pre", { class: "codes" }, codes.join("\n")), h("div", { class: "keep" }, copyBtn, small("print", () => { say("print_note"); printCodes(codes); })), note];
+}
+/** On paper, without leaving a file: Android's print window, or the one of the browser. */
+function printCodes(codes) {
+  const title = "NSS - " + t("rc_title");
+  if (native()) {
+    let ok = false;
+    tripOut();
+    try { ok = native().print(title, codes.join("\n")); } catch { /* an Android without printing */ }
+    if (!ok) info(t("print"), t("print_none"));
+    return;
+  }
+  const paper = h("div", { class: "paper" }, h("h1", {}, title), h("pre", {}, codes.join("\n")));
+  document.body.append(paper);
+  addEventListener("afterprint", () => paper.remove(), { once: true });
+  tripOut();
+  window.print();
+}
 
-  const stepScan = () => {
-    const key = h("code", { class: "key", "aria-label": t("key_aria") }, secret.match(/.{4}/g).join(" "));
+/** Two steps: the Authenticator, then the recovery codes. show(n, back, ...nodes) draws step n; back is null for the first page.
+ *  On a phone the Authenticator is usually on the same screen, so NSS opens it; the QR code is for another phone.
+ *  Calls onDone(secret, codes) only when the user is finished. */
+function enroll(show, onDone, nextText = null) {
+  const secret = newSecret(), codes = newRecoveryCodes(), uri = provisioningUri(secret);
+  const iphone = !native() && /iPhone|iPad|iPod/.test(navigator.userAgent), phone = !!native() || iphone;
+  const codeForm = () => {
     const confirm = async () => {
       if (await verifyCode(secret, code.value())) stepCodes();
       else info(t("wrong_code_title"), t("wrong_code_msg"));
     };
     const code = codeBoxes(confirm);
-    box.replaceChildren(h("div", { class: "stack" },
-      h("div", { class: "title" }, t("link_title")),
-      h("p", { class: "muted" }, t("link_text")),
-      qrSvg(provisioningUri(secret)),
-      h("p", { class: "muted" }, t("manual_key")), key,
-      btn(t("copy_key"), "", () => copy(secret, "toast_key", true)),
-      native() ? btn(t("open_auth"), "", () => { tripOut(); if (!native().openUri(provisioningUri(secret))) info(t("error"), t("no_auth_app")); }) : null,
-      h("p", { class: "muted" }, t("code6_hint")),
-      code.el, btn(t("confirm"), "primary big", confirm)));
+    return [code.el, btn(nextText ?? t("confirm"), "primary big", confirm)];
   };
+  const pasteKey = async () => { await copy(secret, "toast_key", true); stepCode("auth_code_key"); };
+
+  const openAuth = async () => {
+    if (native()) {                          // Android shows its list of Authenticator apps
+      tripOut();
+      if (native().openUri(uri)) return stepCode("auth_code_text");
+      if (await confirmBox(t("link_title"), t("no_auth_app"), t("copy_key"))) await pasteKey();
+      return;
+    }
+    const way = await bottomSheet((d, done) => {      // an iPhone has no such list: it opens the app chosen in its Settings
+      const row = (icon, title, sub, value) => h("button", { type: "button", class: "opt", onclick: () => done(value) }, iconSpan(icon),
+        h("span", { class: "st-text" }, h("span", { class: "st-title" }, t(title)), h("span", { class: "st-sub" }, t(sub))));
+      d.append(sheet(h("h2", {}, t("auth_where")), row("authenticator", "auth_ios", "auth_ios_sub", "open"), row("copy", "auth_paste", "auth_paste_sub", "key"),
+        btn(t("cancel"), "link", () => done(null))));
+    });
+    if (way === "key") return pasteKey();
+    if (way === "open") { tripOut(); stepCode("auth_code_text"); location.href = uri; }
+  };
+
+  const stepLink = () => (phone ? show(1, null, h("img", { class: "logo-img", src: "icons/icon-192.png", alt: "" }), ...heading(t("link_title"), t("auth_text2")),
+    btn(t("auth_open"), "primary big", openAuth), btn(t("auth_other"), "link", stepScan)) : stepScan());
+
+  const stepCode = (text) => show(1, stepLink, h("img", { class: "logo-img", src: "icons/icon-192.png", alt: "" }), ...heading(t("auth_code"), t(text)),
+    ...codeForm(), btn(t("auth_again"), "link", openAuth));
+
+  const stepScan = () => show(1, phone ? stepLink : null, ...heading(t(phone ? "auth_scan" : "link_title"), t(phone ? "auth_scan_text" : "link_text")),
+    qrSvg(uri), h("p", { class: "muted" }, t("manual_key")), h("code", { class: "key", "aria-label": t("key_aria") }, secret.match(/.{4}/g).join(" ")),
+    btn(t("copy_key"), "", () => copy(secret, "toast_key", true)), h("p", { class: "muted" }, t("code6_hint")), ...codeForm(),
+    phone ? btn(t("auth_here"), "link", stepLink) : null);
 
   const stepCodes = () => {
-    const codes = newRecoveryCodes();
-    const done = btn(t("done"), "primary big", () => onDone(secret, codes), { disabled: true });
+    const done = btn(nextText ?? t("done"), "primary big", async () => { done.disabled = true; await onDone(secret, codes); done.disabled = false; }, { disabled: true });
     const saved = h("input", { type: "checkbox", id: "saved", onchange: () => { done.disabled = !saved.checked; } });
-    const copyBtn = btn(t("copy"), "", async () => { await copy(codes.join("\n"), "toast_codes", true); copyBtn.textContent = t("copied"); });
-    box.replaceChildren(h("div", { class: "stack" },
-      h("div", { class: "title" }, t("rc_title")),
-      h("p", { class: "muted" }, t("rc_text")),
-      h("pre", { class: "codes" }, codes.join("\n")), copyBtn,
-      h("label", { class: "check" }, saved, t("saved_check")), done));
+    show(2, stepLink, ...heading(t("rc_save"), t("rc_short")), ...codesKit(codes), h("label", { class: "check" }, saved, t("saved_check")), done);
   };
 
-  stepScan();
+  stepLink();
 }
 
 // ------------------------------------------------------------------ main screen
@@ -925,8 +1191,9 @@ function mainScreen(keepQuery = false) {
 function pantry() {
   const search = input(t("search_ph"), "search", { value: query, enterkeyhint: "search" });
   search.addEventListener("input", () => { query = search.value; refresh(); });
-  page("pantry", h("label", { class: "find" }, iconSpan("search"), search), h("main", { id: "tiles" }));
+  page("pantry", h("label", { class: "find" }, iconSpan("search"), search), h("section", { id: "news", class: "news", role: "status", hidden: true }), h("section", { id: "pay", class: "news calm", hidden: true }), h("main", { id: "tiles" }));
   refresh();
+  drawNews();
 }
 /** After news from Google Drive or from the autofill window. accounts: the accounts changed too. */
 function redraw(accounts) {
@@ -1266,6 +1533,14 @@ function settingsScreen() {
         sizes = null;
       }), growing()),
     ]],
+    canNews() ? [t("sec_news"), [
+      settingRow("bell", t("st_news"), t(kept(NEWS_KEY) === "on" ? "st_news_on" : "st_news_off"), later(() => {
+        keep(NEWS_KEY, kept(NEWS_KEY) === "on" ? "off" : "on");
+        newsHidden = false;
+        newsCheck();
+      }), kept(NEWS_KEY) === "on"),
+      settingRow("reset", t("st_news_now"), t("st_news_have", { v: APP_VERSION }), () => newsCheck(true)),
+    ]] : null,
     [t("sec_data"), [
       settingRow("export", t("st_export"), t("st_export_sub"), exportVault),
       settingRow("import", t("st_import"), t("st_import_sub"), () => helpWindow("restore")),
@@ -1277,6 +1552,7 @@ function settingsScreen() {
   ].filter(Boolean);
   page("settings", h("main", { class: "prefs" }, canDrive() ? driveCard() : null,
     ...sections.map(([title, rows]) => h("section", { class: "st-sec" }, h("h3", {}, title), ...rows.filter(Boolean))),
+    canPay() ? h("section", { class: "st-sec" }, h("h3", {}, t("pay_section")), h("div", { class: "pay-card" }, h("p", {}, t("pay_free")), payButton())) : null,
     h("p", { class: "st-foot" }, `NSS · Nonna's Secret Sauce · ${APP_VERSION}`)));
   if (first) scrollTo(0, 0);
 }
@@ -1341,7 +1617,7 @@ async function offerUpgrade() {
   await migrated(vault);
 }
 
-const SETTING_KEYS = [LOCK_KEY, LEAVE_KEY, GROW_KEY, AUTO_KEY, "dnm_lang"];
+const SETTING_KEYS = [LOCK_KEY, LEAVE_KEY, GROW_KEY, AUTO_KEY, NEWS_KEY, NEWS_AT, NEWS_TAG, "dnm_lang"];
 async function resetSettings() {
   if (!(await confirmBox(t("st_reset_set"), t("reset_set_confirm"), t("reset_btn")))) return;
   for (const k of SETTING_KEYS) { try { localStorage.removeItem(k); } catch { /* nothing to do */ } }
@@ -1382,7 +1658,7 @@ async function securityReset() {
   await dialog((d, done) => {
     const box = h("div", { class: "sheet" });
     d.append(box);
-    enroll(box, async (secret, codes) => {
+    enroll((_n, _back, ...kids) => box.replaceChildren(h("div", { class: "stack" }, ...kids)), async (secret, codes) => {
       try { await vault.resetMfa(secret, codes); }
       catch { return info(t("error"), t("save_err")); }
       done(true);

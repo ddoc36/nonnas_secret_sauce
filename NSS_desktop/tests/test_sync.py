@@ -18,7 +18,7 @@ for c in C["ranks"]:
 one, two = copy.deepcopy(C["old"]), copy.deepcopy(C["old"]); sync.fill(one, True); sync.fill(two, True)
 assert one == two and len({e["id"] for e in one}) == 3 and [e["color"] for e in one] == [0, 1, 2]        # two copies of an old vault: same ids
 print("ids", [e["id"] for e in one])
-bad = {"id": 5, "mod": -1, "pasta": "ruota", "color": 8, "use": {"a": [1], "b": [1, 2], "c": [True, 1]}}; sync.clean(bad); assert bad == {"use": {"b": [1, 2]}}
+bad = {"id": 5, "mod": -1, "pasta": "ruota", "color": 16, "use": {"a": [1], "b": [1, 2], "c": [True, 1]}}; sync.clean(bad); assert bad == {"use": {"b": [1, 2]}}
 print("merge: OK")
 
 # 2. a pretend Google

@@ -4,7 +4,7 @@ The phone app does the same in sync.js, and tests/sync_cases.json checks that bo
 Every account has:
     id     never changes                     mod    when it was last changed (milliseconds)
     use    {"device": [copies, fills]}: each device counts only its own, so counts are never lost or doubled
-    pasta  its pasta format                  color  0-7, an index into COLORS
+    pasta  its pasta format                  color  0-15, an index into COLORS (new ones only at the end)
 Deleted accounts leave {"id": when} in data["gone"], so they do not come back from the other device.
 """
 import hashlib
@@ -16,7 +16,8 @@ PASTA = ["penne", "rigatoni", "tortiglioni", "mezze", "paccheri", "ditali", "fus
          "orecchiette", "lumache", "casarecce", "mafalda", "gnocchetti", "radiatori"]
 PASTA_NAMES = ["Penne rigate", "Rigatoni", "Tortiglioni", "Mezze maniche", "Paccheri", "Ditali rigati", "Fusilli", "Cavatappi", "Farfalle",
                "Conchiglie rigate", "Orecchiette", "Lumache rigate", "Casarecce", "Mafalda corta", "Gnocchetti sardi", "Radiatori"]
-COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C"]
+COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C",
+          "#4C7FC0", "#6DB9D8", "#2F9A92", "#DD7FA6", "#A9539B", "#9C6644", "#9B9A92", "#EFE4CE"]
 MAX_INT = 2 ** 53 - 1
 GROW_FROM = 5                                    # until the most used account has this many uses, all the tiles are equal
 

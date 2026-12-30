@@ -134,9 +134,9 @@ ok(sites(app) == ["Backup"] and vt.Vault.open(P, "brand-new-password-1") and len
 app.destroy(); sec0 = vt.new_secret(); v2 = tmp / "v2.json"; old_v2(v2, "old-password-1234", sec0, "Old")
 for f in P.parent.iterdir(): f.unlink()
 i18n.init(); app = main.App(); app.geometry("1100x760+0+0"); pump(app, 20); shot(app, "h6_setup")
-ok(has(app, "I already have a vault.json (import)"), "first start: the link is there too")
-btn(app, "Help").invoke(); pump(app); ok(has(app._help_win, "Reinstall NSS from a backup"), "first start: Help goes to the backup"); pick(app, v2)
-submit(app, "old-password-1234", pyotp.TOTP(sec0).now(), "Check and restore"); time.sleep(0.2); pump(app)
+ok(has(app, "I already use NSS elsewhere") and has(app, "I have a backup file"), "first start: a new vault, or the one you have")
+picked.append(v2); btn(app, "I have a backup file").invoke(); pump(app); app.locked_until = 0
+app.p_ent.insert(0, "old-password-1234"); app.c_ent.insert(0, pyotp.TOTP(sec0).now()); btn(app, "Open the vault").invoke(); wait_login(app); time.sleep(0.2); pump(app)
 new = next(x for x in walk(app._codes_win) if isinstance(x, ctk.CTkTextbox)).get("1.0", "end").split()
 ok(len(new) == 8 and sites(app) == ["Old"] and json.loads(P.read_text())["v"] == 4 and not aside(), "1.0 backup: converted, 8 new codes shown")
 ok(json.loads(v2.read_text())["v"] == 2 and vt.Vault.open_with_code(P, new[0]), "its file is untouched, the new codes work")

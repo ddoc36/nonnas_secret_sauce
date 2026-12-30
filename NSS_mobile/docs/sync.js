@@ -4,13 +4,14 @@
  * Every account has:
  *   id     never changes                     mod    when it was last changed (milliseconds)
  *   use    {"device": [copies, fills]}: each device counts only its own, so counts are never lost or doubled
- *   pasta  its pasta format                  color  0-7, an index into COLORS
+ *   pasta  its pasta format                  color  0-15, an index into COLORS (new ones only at the end)
  * Deleted accounts leave {"id": when} in data.gone, so they do not come back from the other device. */
 export const PASTA = ["penne", "rigatoni", "tortiglioni", "mezze", "paccheri", "ditali", "fusilli", "cavatappi", "farfalle", "conchiglie",
   "orecchiette", "lumache", "casarecce", "mafalda", "gnocchetti", "radiatori"];
 export const PASTA_NAMES = ["Penne rigate", "Rigatoni", "Tortiglioni", "Mezze maniche", "Paccheri", "Ditali rigati", "Fusilli", "Cavatappi", "Farfalle",
   "Conchiglie rigate", "Orecchiette", "Lumache rigate", "Casarecce", "Mafalda corta", "Gnocchetti sardi", "Radiatori"];
-export const COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C"];
+export const COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C",
+  "#4C7FC0", "#6DB9D8", "#2F9A92", "#DD7FA6", "#A9539B", "#9C6644", "#9B9A92", "#EFE4CE"];
 export const GROW_FROM = 5;                      // until the most used account has this many uses, all the tiles are equal
 const te = new TextEncoder();
 const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);

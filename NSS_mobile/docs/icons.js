@@ -36,4 +36,12 @@ export const ICONS = {
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   pantry: '<rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M4 9.2h16M4 14.8h16M8 6.4v.1M12 6.4v.1M9 12v.1M15 12v.1M8 17.7v.1M13 17.7v.1"/>',
+  // drawn on a grid of 84: copy and print (recovery codes), finger and glance (the last question of the first run)
+  copy: '<g transform="scale(.2857)" stroke-width="6.5"><rect x="30" y="28" width="42" height="46" rx="7"/><path d="M18 58h-1a6 6 0 0 1-6-6V16a6 6 0 0 1 6-6h32a6 6 0 0 1 6 6v1"/></g>',
+  print: '<g transform="scale(.2857)" stroke-width="6.5"><path d="M26 26V9h32v17M22 56h-7a6 6 0 0 1-6-6V32a6 6 0 0 1 6-6h54a6 6 0 0 1 6 6v18a6 6 0 0 1-6 6h-7"/><path d="M22 44h40v32H22zM33 56h18M33 66h10"/></g>',
+  bell: '<g transform="scale(.2857)" stroke-width="5.5"><path d="M20 60V38a22 22 0 0 1 44 0v22M12 60h60M35 71a8 8 0 0 0 14 0M42 16V9"/></g>',
+  finger: '<g transform="scale(.2857)" stroke-width="5"><path d="M16 50V42a26 26 0 0 1 52 0v8M27 62V42a15 15 0 0 1 30 0v14M42 42v28M57 66v4M20 24a32 32 0 0 1 44 0"/></g>',
+  glance: '<g transform="scale(.2857)" stroke-width="5"><path d="M10 26V18a8 8 0 0 1 8-8h8M58 10h8a8 8 0 0 1 8 8v8M74 58v8a8 8 0 0 1-8 8h-8M26 74h-8a8 8 0 0 1-8-8v-8M30 32v6M54 32v6M43 32v13h-4M30 55c7 6 17 6 24 0"/></g>',
+  // donation: the logo of PayPal in its own colors, on a white disc
+  paypal: '<g stroke="none"><circle cx="12" cy="12" r="12" fill="#fff"/><g transform="translate(4.7 4.7) scale(.61)"><path fill="#0070E0" d="M21.222 6.917a3.35 3.35 0 0 0-.607-.541c-.013.076-.026.175-.041.254-.93 4.778-4.005 7.201-9.138 7.201h-2.19a.563.563 0 0 0-.556.479l-1.187 7.527h-.506l-.24 1.516a.56.56 0 0 0 .554.647h3.882c.46 0 .85-.334.922-.788.06-.26.76-4.852.816-5.09a.932.932 0 0 1 .923-.788h.58c3.76 0 6.705-1.528 7.565-5.946.36-1.847.174-3.388-.777-4.471z"/><path fill="#003087" d="M7.076 21.337H2.47a.641.641 0 0 1-.633-.74L4.944.901C5.026.382 5.474 0 5.998 0h7.46c2.57 0 4.578.543 5.69 1.81 1.01 1.15 1.304 2.42 1.012 4.287-.023.143-.047.288-.077.437-.983 5.05-4.349 6.797-8.647 6.797h-2.19c-.524 0-.968.382-1.05.9l-1.12 7.106z"/></g></g>',
 };

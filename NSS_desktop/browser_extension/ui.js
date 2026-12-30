@@ -13,7 +13,8 @@ const KNOWN = ["no_host", "not_running", "busy", "save_failed", "not_found", "no
 export const errorText = (error) => t(KNOWN.includes(error) ? error : "unexpected");
 
 // The colors of the accounts, in the order of NSS (COLORS in sync.py).
-const COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C"];
+const COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C",
+  "#4C7FC0", "#6DB9D8", "#2F9A92", "#DD7FA6", "#A9539B", "#9C6644", "#9B9A92", "#EFE4CE"];
 
 /** An account: its pasta, its names and "Fill in". large: the first one of the popup. */
 export function accountButton(a, onclick, large = false) {

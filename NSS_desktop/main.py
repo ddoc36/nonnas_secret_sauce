@@ -14,6 +14,7 @@ import shutil
 import sys
 import threading
 import time
+import webbrowser
 from pathlib import Path
 from tkinter import TclError, filedialog, messagebox
 
@@ -24,7 +25,10 @@ from PIL import Image, ImageTk
 import gdrive
 import i18n
 import look
+import news
+import printer
 import settings
+import support
 import sync
 import vault as vt
 from browser_link import CODE_SECONDS, BrowserLink, register, unregister
@@ -132,6 +136,7 @@ def set_window_icon(win):
     """The NSS logo in the title bar and in the taskbar, instead of the one of customtkinter or Tk."""
     try:
         if os.name == "nt":
+            win.iconbitmap(default=asset("icon.ico"))      # for every window from its birth: no feather of Tk while it opens
             win.iconbitmap(asset("icon.ico"))
         else:
             win.nss_icon = ImageTk.PhotoImage(Image.open(asset("logo.png")).convert("RGBA").resize((128, 128), Image.LANCZOS), master=win)
@@ -364,6 +369,10 @@ class App(ctk.CTk):
         self.source = None                                 # the backup being restored (a copy, see vault.stage_backup), or None
         self.source_name = ""
         self._help_win = None
+        self._printing = False
+        self._news_busy, self._news_hidden, self._news_box = False, False, None      # the notice of a new version
+        self._pay_box, self._pay_open = None, False        # the weekly "Offer a pack of pasta"
+        self._news_poll()
         vt.drop_stage()                                    # left behind if NSS was closed during a restore
         self.show_login() if vt.vault_path().exists() else self.show_setup()
 
@@ -580,6 +589,7 @@ class App(ctk.CTk):
             win.destroy()
             self.last_activity = time.time()
             self._browser_show()
+            self._for_browser = False                            # it was us, not the extension: after the login NSS stays in front
             if "out" in box:
                 then(box["out"])
             elif box["error"] != "cancelled":
@@ -587,12 +597,15 @@ class App(ctk.CTk):
         wait()
         self._gd_win = win                                       # for tests
 
-    def drive_connect(self):
+    def drive_connect(self, after=None):
+        """after(): what to show once it is connected (first run)."""
         def then(info):
             if not self.vault:
                 return
             self.vault.data["drive"] = info
             self.drive.reset()
+            if after:
+                after()
             if self.persist():
                 self.toast(t("gd_connected"))
             self._redraw_menu()
@@ -661,10 +674,19 @@ class App(ctk.CTk):
         self.main_button(win, t("gd_open"), go).pack(pady=(4, 8))
         self._join_win = (win, pw, code, go)                     # for tests
 
-    def restore_from_drive(self):
-        """The restore page, with the file taken from Google Drive. If it opens, this computer stays connected."""
+    def restore_from_drive(self, first=False):
+        """The restore page (first: the page of the first run), with the file taken from Google Drive. If it opens, this computer
+        stays connected."""
+        def failed(show, title, text):
+            if first:
+                self.setup_find()
+            show(title, text)
+
         def then(info):
             box = {}
+            if first:
+                self._drop_source()
+                self.heading(self.setup_page(1, 2), t("find_wait"))
 
             def work():
                 try:
@@ -673,23 +695,27 @@ class App(ctk.CTk):
                     box["out"] = d.read(f["id"]) if f else ""
                 except gdrive.DriveError as e:
                     box["error"] = e.kind
+                except Exception:                                # never leave the page waiting
+                    box["error"] = "server"
             threading.Thread(target=work, daemon=True).start()
 
             def wait():
                 if not box:
                     return self.after(100, wait)
                 if "error" in box:
-                    return messagebox.showerror(t("gd_title"), t("gd_err_" + {"offline": "offline", "auth": "auth"}.get(box["error"], "server")))
+                    return failed(messagebox.showerror, t("gd_title"), t("gd_err_" + {"offline": "offline", "auth": "auth"}.get(box["error"], "server")))
+                if not box["out"] and first:
+                    return self.setup_none()
                 if not box["out"]:
                     return messagebox.showinfo(t("gd_title"), t("gd_none"))
                 try:
                     self.source = vt.stage_backup(box["out"])
                 except vt.VaultError as e:
-                    return messagebox.showerror(t("error"), t("err_" + str(e)))
+                    return failed(messagebox.showerror, t("error"), t("err_" + str(e)))
                 except OSError:
-                    return messagebox.showerror(t("error"), t("file_read_err"))
+                    return failed(messagebox.showerror, t("error"), t("file_read_err"))
                 self.source_name, self._new_drive = t("gd_title"), info
-                self.show_restore()
+                self.setup_unlock() if first else self.show_restore()
             wait()
         self.drive_sign_in(then)
 
@@ -949,6 +975,8 @@ class App(ctk.CTk):
     # ------------------------------------------------------------------ login
     def show_login(self):
         self.rerender = self.show_login
+        self._news_hidden = self._pay_open = False         # "Later" lasts until NSS is opened again
+        self.minsize(560, 520)
         f = self.center()
         self.help_button()
         ctk.CTkLabel(f, text=t("login_hint"), text_color=COLOR_TEXT_SECONDARY).pack(pady=(0, 14))
@@ -979,7 +1007,7 @@ class App(ctk.CTk):
         return ("ok", v, left) if ok else ("bad", None, None)     # same answer for a wrong password or a wrong code
 
     def login(self, recovery=False, fields=None):
-        """fields: the password and code boxes of the Help window; without them, the ones of the login screen."""
+        """fields: the password and code boxes of the Help window or of the first run; without them, the ones of the login screen."""
         if self._busy:
             return
         wait = self.locked_until - time.time()
@@ -987,7 +1015,9 @@ class App(ctk.CTk):
             return messagebox.showwarning(t("wait_title"), t("wait_msg", s=int(wait) + 1))
         password, code = (x.get() for x in fields or (self.p_ent, self.c_ent))
         self._busy = True
-        if fields:
+        if self._help_win is not None and not self._help_win.winfo_exists():
+            self._help_win = None                       # the screen under it changed and took it away
+        if self._help_win is not None:
             self._help_win.grab_release()
             self._help_win.withdraw()                   # it comes back, with what was typed, if the login fails
         cooking = CookingScreen(self)
@@ -1006,7 +1036,7 @@ class App(ctk.CTk):
             cooking.close()
             self._busy = False
             kind, a, b = box["out"]
-            if kind != "ok" and fields and self._help_win is not None:
+            if kind != "ok" and self._help_win is not None:
                 self._help_win.deiconify()
                 self._help_win.grab_set()
             if kind == "crash":
@@ -1018,6 +1048,7 @@ class App(ctk.CTk):
                 self.locked_until = time.time() + min(2 ** self.fails, 60)
                 return messagebox.showerror(t("error"), t("invalid_creds"))
             self.fails = 0
+            first = self._first_run()
             if not self._put_in_place(a):
                 return
             self.close_help()
@@ -1025,7 +1056,10 @@ class App(ctk.CTk):
             self.last_activity = time.time()
             if recovery:
                 messagebox.showinfo(t("recovery_title"), t("recovery_used", n=b))
-            self.main_ui()
+            if first and not a.new_codes:
+                self.setup_news(t("first_done"))
+            else:
+                self.main_ui()
             if a.new_codes:                              # a vault of NSS 1.0 or 1.1 became the 1.2 format: new codes, shown once
                 codes, a.new_codes = a.new_codes, None
                 self.show_codes(codes, t("codes_new_title"), t("migr_text"))
@@ -1035,30 +1069,132 @@ class App(ctk.CTk):
             self._for_browser = False
         finish()
 
-    # ------------------------------------------------------------ first run
+    # ------------------------------------------------------------ first run: one thing at a time
     def show_setup(self):
+        """The first question: a new vault, or the one that is already on another device?"""
         self.rerender = self.show_setup
-        f = self.center()
-        self.help_button()
-        ctk.CTkLabel(f, text=t("setup_intro", n=vt.MIN_PASSWORD),
-                     text_color=COLOR_TEXT_SECONDARY).pack(pady=(0, 10))
+        self._drop_source()
+        f = self.setup_page(lang=True)
+        logo = self._logo_lbl = self.glowing_logo(f, 130)
+        if logo:
+            logo.pack()
+        self.heading(f, t("first_title"), t("first_ask"))
+        self.tiles_row(f, ("pantry", t("first_new"), t("first_new_sub"), self.setup_password),
+                       ("cloud", t("first_have"), t("first_have_sub"), self.setup_find))
+        self.link_button(f, t("first_file"), lambda: self.pick_backup(first=True)).pack(pady=(18, 0))
+
+    def _drop_source(self):
+        """The backup that was about to be restored is not wanted any more."""
+        self._new_drive = None
+        if self.source:
+            self.source = None
+            vt.drop_stage()
+
+    def setup_page(self, step=0, total=0, back=None, lang=False):
+        """An empty page: Back at the top left, how far we are at the top right. Returns the frame in the middle."""
+        self.clear()
+        self.minsize(560, 660)                             # the page with the QR code needs it
+        if not lang:
+            self.rerender = None
+        if back:
+            ctk.CTkButton(self, text="‹  " + t("back"), width=90, height=36, fg_color="transparent", hover_color=COLOR_CARD,
+                          text_color=COLOR_TEXT_SECONDARY, command=back).place(x=20, y=16)
+        if lang:
+            self.language_menu(self).place(relx=1.0, x=-20, y=20, anchor="ne")
+        if total:
+            row = ctk.CTkFrame(self, fg_color="transparent")
+            row.place(relx=1.0, x=-24, y=20, anchor="ne")
+            for n in range(total):
+                ctk.CTkFrame(row, width=26, height=5, corner_radius=3,
+                             fg_color=COLOR_PRIMARY_TEXT if n < step else COLOR_BORDER).pack(side="left", padx=2)
+            ctk.CTkLabel(row, text=t("step_of", n=step, m=total), text_color=COLOR_TEXT_SECONDARY).pack(side="left", padx=(8, 0))
+        f = ctk.CTkFrame(self, fg_color="transparent")
+        f.place(relx=0.5, rely=0.53 if back or total else 0.5, anchor="center")
+        return f
+
+    @staticmethod
+    def heading(parent, title, text="", wrap=430):
+        ctk.CTkLabel(parent, text=title, font=TITLE, text_color=COLOR_TEXT, wraplength=wrap).pack(pady=(0, 6))
+        if text:
+            ctk.CTkLabel(parent, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=wrap).pack(pady=(0, 10))
+
+    @staticmethod
+    def tiles_row(parent, *tiles):
+        """Big buttons side by side: (icon, title, what happens, command)."""
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack(pady=(8, 0))
+        for icon, title, sub, command in tiles:
+            tile = ctk.CTkFrame(row, width=244, height=178, corner_radius=22, fg_color=COLOR_CARD, border_width=1, border_color=COLOR_BORDER)
+            tile.pack_propagate(False)
+            tile.pack(side="left", padx=7)
+            parts = (ctk.CTkLabel(tile, text="", image=settings_icon(icon, 46)),
+                     ctk.CTkLabel(tile, text=title, font=(UI, 16, "bold"), text_color=COLOR_TEXT, wraplength=210),
+                     ctk.CTkLabel(tile, text=sub, text_color=COLOR_TEXT_SECONDARY, wraplength=210))
+            for w, pad in zip(parts, ((26, 10), (0, 2), (0, 0))):
+                w.pack(pady=pad)
+            for w in (tile, *parts):
+                w.bind("<ButtonRelease-1>", lambda _ev, c=command: parent.after(10, c))
+                w.bind("<Enter>", lambda _ev, x=tile: x.configure(border_color=COLOR_PRIMARY_TEXT))
+                w.bind("<Leave>", lambda _ev, x=tile: x.configure(border_color=COLOR_BORDER))
+            tile.configure(cursor="hand2")
+            tile.title, tile.invoke = title, command               # for tests
+
+    # -- the vault is already on another device
+    def setup_find(self):
+        self._drop_source()
+        f = self.setup_page(1, 2, self.show_setup)
+        self.heading(f, t("find_title"))
+        self.tiles_row(f, ("cloud", t("gd_title"), t("find_drive_sub"), lambda: self.restore_from_drive(first=True)),
+                       ("backup", t("find_file"), t("find_file_sub"), lambda: self.pick_backup(first=True)))
+
+    def setup_none(self):
+        """That Google account has no vault."""
+        f = self.setup_page(1, 2, self.setup_find)
+        self.heading(f, t("none_title"), t("none_text"))
+        self.main_button(f, t("none_retry"), lambda: self.restore_from_drive(first=True)).pack(pady=(8, 8))
+        self.main_button(f, t("none_file"), lambda: self.pick_backup(first=True)).pack(pady=(0, 8))
+        f.winfo_children()[-1].configure(fg_color=COLOR_CARD, hover_color=COLOR_BORDER)
+        self.link_button(f, t("none_new"), self.setup_password).pack()
+
+    def setup_unlock(self):
+        """The vault was found: its own password and its own Authenticator open it."""
+        f = self.setup_page(2, 2, self.setup_find)
+        self.heading(f, t("unlock_title"), t("unlock_drive" if self._new_drive else "unlock_file"))
+        self.p_ent = self.field(f, t("unlock_pw"), secret=True)
+        ctk.CTkLabel(f, text=t("unlock_code"), font=(UI, 14, "bold"), text_color=COLOR_TEXT).pack(pady=(8, 0))
+        go = lambda *_: self.login(False, (self.p_ent, self.c_ent))
+        self.c_ent = CodeBoxes(f, on_enter=go)
+        self.c_ent.pack(pady=8)
+        self.p_ent.bind("<Return>", go)
+        ctk.CTkLabel(f, text=t("unlock_note"), text_color=COLOR_TEXT, fg_color=COLOR_CARD, corner_radius=14, wraplength=290, width=320,
+                     height=56).pack(pady=8)
+        self.main_button(f, t("unlock_go"), go).pack(pady=(8, 8))
+        self.link_button(f, t("unlock_lost"), self.show_help).pack()
+
+    # -- a new vault
+    def setup_password(self, typed=""):
+        self._drop_source()
+        f = self.setup_page(1, 4, self.show_setup)
+        self.heading(f, t("pw_title"), t("pw_text", n=vt.MIN_PASSWORD))
         p1 = self.field(f, t("master_pw"), secret=True)
         p2 = self.field(f, t("repeat_pw"), secret=True)
+        if typed:
+            p1.insert(0, typed)
+            p2.insert(0, typed)
 
-        def next_step():
-            if len(p1.get()) < vt.MIN_PASSWORD:
-                return messagebox.showwarning(t("password"), t("pw_short", n=vt.MIN_PASSWORD))
-            if vt.password_weakness(p1.get()):
-                return messagebox.showwarning(t("password"), t("pw_weak"))
-            if p1.get() != p2.get():
-                return messagebox.showwarning(t("password"), t("pw_mismatch"))
+        def next_step(*_):
             pwd = p1.get()
-            self.rerender = None               # no language menu during the Authenticator setup
-            self.build_enroll(self.center(lang=False), lambda secret, codes: self.finish_setup(pwd, secret, codes))
-
-        ctk.CTkButton(f, text=t("continue"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
-                      width=320, height=42, command=next_step).pack(pady=(20, 8))
-        self.link_button(f, t("import_setup"), self.show_restore).pack()
+            if len(pwd) < vt.MIN_PASSWORD:
+                return messagebox.showwarning(t("password"), t("pw_short", n=vt.MIN_PASSWORD))
+            if vt.password_weakness(pwd):
+                return messagebox.showwarning(t("password"), t("pw_weak"))
+            if pwd != p2.get():
+                return messagebox.showwarning(t("password"), t("pw_mismatch"))
+            self.build_enroll(lambda n, back: self.setup_page(n + 1, 4, back or (lambda: self.setup_password(pwd))),
+                              lambda secret, codes: self.finish_setup(pwd, secret, codes), t("next"))
+        p1.bind("<Return>", lambda _ev: p2.focus_set())
+        p2.bind("<Return>", next_step)
+        self.main_button(f, t("next"), next_step).pack(pady=(16, 8))
 
     def finish_setup(self, pwd, secret, codes):
         try:
@@ -1066,22 +1202,227 @@ class App(ctk.CTk):
         except OSError as e:
             return messagebox.showerror(t("error"), t("create_failed", e=e))
         self.last_activity = time.time()
-        self.main_ui()
+        f = self.setup_page(4, 4)                              # the vault exists: from here nothing can be lost
+        ctk.CTkLabel(f, text="", image=settings_icon("cloud", 64)).pack(pady=(0, 10))
+        self.heading(f, t("more_title"), t("more_text"))
+        self.main_button(f, t("more_go"), lambda: self.drive_connect(self.setup_news)).pack(pady=(10, 8))
+        self.link_button(f, t("later"), self.setup_news).pack()
 
-    def build_enroll(self, box, on_done):
-        """Two steps inside 'box': QR code + code confirmation, then recovery codes.
-        Calls on_done(secret, codes) only when the user is finished."""
-        secret = vt.new_secret()
+    def setup_news(self, hello=""):
+        """The last question, on the first device and on the others: a notice when a new version is out? hello: said in the pantry."""
+        def go(on=None):
+            if on is not None:
+                settings.save(news=on)
+            if support.on():
+                return self.setup_end(hello)
+            self.main_ui()
+            if hello:
+                self.toast(hello)
+        if settings.get("news") is not None:
+            return go()
+        f = self.setup_page()
+        ctk.CTkLabel(f, text="", image=settings_icon("bell", 64)).pack(pady=(0, 10))
+        self.heading(f, t("news_title"), t("news_text"))
+        ctk.CTkLabel(f, text=t("news_note"), text_color=COLOR_TEXT, fg_color=COLOR_CARD, corner_radius=14, wraplength=370, width=410,
+                     height=76).pack(pady=(4, 12))
+        self.main_button(f, t("news_yes"), lambda: go(True)).pack(pady=(0, 8))
+        self.main_button(f, t("news_no"), lambda: go(False)).pack(pady=(0, 10))
+        f.winfo_children()[-1].configure(fg_color=COLOR_CARD, hover_color=COLOR_BORDER)
+        ctk.CTkLabel(f, text=t("news_change"), text_color=COLOR_TEXT_SECONDARY).pack()
+
+    def setup_end(self, hello=""):
+        """Everything is ready. The only page of the first run that mentions the donation."""
+        f = self.setup_page()
+        logo = self._logo_lbl = self.glowing_logo(f, 130)
+        if logo:
+            logo.pack(pady=(0, 10))
+        self.heading(f, hello or t("end_title"), t("end_text"))
+        self.main_button(f, t("end_go"), self.main_ui).pack(pady=(8, 26))
+        ctk.CTkLabel(f, text=t("pay_free"), text_color=COLOR_TEXT_SECONDARY).pack(pady=(0, 8))
+        self.pay_button(f).pack()
+
+    # ------------------------------------------------------------ "Offer a pack of pasta" (support.py)
+    def pay_button(self, parent, then=None):
+        logo = ctk.CTkImage(Image.open(asset("icons/paypal.png")), size=(30, 30))
+        return ctk.CTkButton(parent, text=t("pay_btn"), image=logo, height=44, corner_radius=14, font=(UI, 15, "bold"), fg_color=COLOR_PRIMARY,
+                             hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
+                             command=lambda: (webbrowser.open(support.PAYPAL), then and then()))
+
+    def _draw_support(self):
+        """The notice above the accounts: once a week, until it is closed or NSS locks. Never together with the one of a new version."""
+        if self._pay_box is not None and self._pay_box.winfo_exists():
+            self._pay_box.destroy()
+        self._pay_box = None
+        if not support.on() or not self.vault or self.rerender != self.main_ui or self._news_box is not None:
+            return
+        if not self._pay_open:
+            if not support.due():
+                return
+            self._pay_open = True
+            settings.save(pay_at=int(time.time()))
+        box = self._pay_box = ctk.CTkFrame(self._page, fg_color=COLOR_CARD, corner_radius=20, border_width=1, border_color=COLOR_BORDER)
+        box.pack(fill="x", pady=(0, 14), before=self._body)
+
+        def close():
+            self._pay_open = False
+            self._draw_support()
+        words = ctk.CTkFrame(box, fg_color="transparent")
+        words.pack(fill="x", padx=18, pady=(12, 8))
+        ctk.CTkLabel(words, text=t("pay_title"), font=(UI, 16, "bold"), text_color=COLOR_TEXT, anchor="w", height=22).pack(fill="x")
+        ctk.CTkLabel(words, text=t("pay_text"), font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, anchor="w", justify="left", wraplength=440).pack(fill="x")
+        row = ctk.CTkFrame(box, fg_color="transparent")
+        row.pack(fill="x", padx=16, pady=(0, 14))
+        self.pay_button(row, close).pack(side="left")
+        ctk.CTkButton(row, text=t("pay_no"), width=100, height=44, corner_radius=14, fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT,
+                      command=close).pack(side="left", padx=10)
+
+    # ------------------------------------------------------------ is there a new version? (news.py)
+    def _news_poll(self):
+        """NSS can stay open for days."""
+        self.news_check()
+        self.after(3600 * 1000, self._news_poll)
+
+    def news_check(self, by_hand=False):
+        """Once a day, if the person said yes. by_hand: now, and with an answer in any case."""
+        if self._news_busy or not (by_hand or (self.vault and settings.get("news") is True and news.due())):
+            return
+        self._news_busy, box = True, {}
+
+        def work():
+            try:
+                box["tag"] = news.latest()
+            except Exception:                                    # no network, GitHub that does not answer: it is not a problem
+                box["tag"] = ""
+        threading.Thread(target=work, daemon=True).start()
+
+        def wait():
+            if not box:
+                return self.after(150, wait)
+            self._news_busy = False
+            if box["tag"]:
+                settings.save(news_tag=box["tag"], news_at=int(time.time()))
+                self._draw_news()
+            if not by_hand or not self.vault:
+                return
+            new = news.newer(box["tag"], APP_VERSION)
+            if new:
+                if messagebox.askyesno(t("st_news"), t("news_ask", v=new)):
+                    webbrowser.open(news.PAGE)
+            elif box["tag"]:
+                self.toast(t("news_none"))
+            else:
+                messagebox.showinfo(t("st_news"), t("news_fail"))
+        wait()
+
+    def _draw_news(self):
+        self._draw_news_box()
+        self._draw_support()
+
+    def _draw_news_box(self):
+        """The notice above the accounts. It comes back every time NSS is opened, until the new version is installed."""
+        if self._news_box is not None and self._news_box.winfo_exists():
+            self._news_box.destroy()
+        self._news_box = None
+        new = news.newer(settings.get("news_tag"), APP_VERSION)
+        if not new or not self.vault or self._news_hidden or settings.get("news") is not True or self.rerender != self.main_ui:
+            return
+        box = self._news_box = ctk.CTkFrame(self._page, fg_color=COLOR_CARD, corner_radius=20, border_width=1, border_color=COLOR_PRIMARY_TEXT)
+        box.pack(fill="x", pady=(0, 14), before=self._body)
+
+        def later():
+            self._news_hidden = True
+            self._draw_news()
+        ctk.CTkButton(box, text=t("later"), width=100, height=42, fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT,
+                      command=later).pack(side="right", padx=(0, 16), pady=14)
+        ctk.CTkButton(box, text=t("news_see"), width=140, height=42, font=(UI, 14, "bold"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER,
+                      text_color=COLOR_ON_PRIMARY, command=lambda: webbrowser.open(news.PAGE)).pack(side="right", padx=8, pady=14)
+        words = ctk.CTkFrame(box, fg_color="transparent")
+        words.pack(side="left", fill="x", expand=True, padx=(18, 4), pady=10)
+        ctk.CTkLabel(words, text=t("news_out", v=new), font=(UI, 16, "bold"), text_color=COLOR_TEXT, anchor="w", height=22).pack(fill="x")
+        ctk.CTkLabel(words, text=t("news_have", v=APP_VERSION), font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, anchor="w", justify="left",
+                     wraplength=205).pack(fill="x")
+
+    def change_news(self):
+        settings.save(news=settings.get("news") is not True)
+        self._news_hidden = False
+        self._draw_news()
+        self.news_check()
+
+    def codes_box(self, parent, codes):
+        """The recovery codes, with Copy and Print under them."""
+        tb = ctk.CTkTextbox(parent, width=400, height=200, font=("Consolas", 16), fg_color=COLOR_CARD, text_color=COLOR_TEXT)
+        tb.insert("1.0", "\n".join(codes), "middle")
+        tb.tag_config("middle", justify="center")
+        tb.configure(state="disabled")
+        tb.pack(pady=(4, 10))
+        row = ctk.CTkFrame(parent, fg_color="transparent")
+        row.pack()
+        note = ctk.CTkLabel(parent, text="", text_color=COLOR_TEXT_SECONDARY, wraplength=400, height=1)
+
+        def say(key):
+            note.configure(text=t(key))
+            note.pack(pady=(8, 0), after=row)
+
+        def copy():
+            self.to_clipboard("\n".join(codes))
+            copy_btn.configure(text=t("copied"))
+            say("copy_note")
+
+        def paper():
+            say("print_note")
+            self.print_codes(codes, lambda: print_btn.winfo_exists() and print_btn.configure(text=t("printed")))
+        copy_btn, print_btn = (ctk.CTkButton(row, text=t(key), image=settings_icon(key, 22), width=136, height=44, corner_radius=14, fg_color=COLOR_CARD,
+                                             border_width=1, border_color=COLOR_BORDER, text_color=COLOR_TEXT, command=command)
+                               for key, command in (("copy", copy), ("print", paper)))
+        copy_btn.pack(side="left", padx=5)
+        print_btn.pack(side="left", padx=5)
+
+    def print_codes(self, codes, done):
+        """Straight to the printer (see printer.py); done() once it has them."""
+        if self._printing:
+            return
+        owner = 0
+        try:
+            if os.name == "nt":
+                owner = int(self.wm_frame(), 16)
+            elif not messagebox.askyesno(t("print"), t("print_ask", p=printer.default_name())):
+                return
+        except printer.NoPrinter:
+            return messagebox.showinfo(t("print"), t("print_none"))
+        self._printing, box = True, {}
+
+        def work():
+            try:
+                box["out"] = printer.print_lines("NSS - " + t("rc_title"), codes, owner)
+            except printer.NoPrinter:
+                box["error"] = "print_none"
+            except Exception:                                    # a printer that is off or broken, for example
+                box["error"] = "print_fail"
+        threading.Thread(target=work, daemon=True).start()
+
+        def wait():
+            self.last_activity = time.time()                     # the print window is open: do not lock under it
+            if not box:
+                return self.after(150, wait)
+            self._printing = False
+            if "error" in box:
+                messagebox.showerror(t("print"), t(box["error"]))
+            elif box["out"]:
+                done()
+        wait()
+
+    def build_enroll(self, page, on_done, next_text=None):
+        """Two steps: QR code + code confirmation, then recovery codes. page(n, back) gives the empty frame of step n; back is None
+        for the first. Calls on_done(secret, codes) only when the user is finished."""
+        secret, codes = vt.new_secret(), vt.new_recovery_codes()
 
         def step_scan():
-            self.clear(box)
-            ctk.CTkLabel(box, text=t("link_title"), font=(UI, 18, "bold"),
-                         text_color=COLOR_TEXT).pack(pady=(0, 6))
-            ctk.CTkLabel(box, text=t("link_text"), text_color=COLOR_TEXT_SECONDARY).pack()
-            qr = qrcode.QRCode(box_size=5, border=2)       # always black on white, even in dark mode
+            box = page(1, None)
+            self.heading(box, t("link_title"), t("link_text"))
+            qr = qrcode.QRCode(box_size=4, border=2)       # always black on white, even in dark mode
             qr.add_data(vt.provisioning_uri(secret))
             img = qr.make_image(fill_color="black", back_color="white").get_image().convert("RGB")
-            ctk.CTkLabel(box, image=ctk.CTkImage(img, size=img.size), text="").pack(pady=12)
+            ctk.CTkLabel(box, image=ctk.CTkImage(img, size=img.size), text="").pack(pady=(0, 8))
             ctk.CTkLabel(box, text=t("manual_key"), text_color=COLOR_TEXT_SECONDARY).pack()
             key = ctk.CTkEntry(box, width=340, justify="center", text_color=COLOR_TEXT)
             key.insert(0, " ".join(secret[i:i + 4] for i in range(0, len(secret), 4)))
@@ -1096,31 +1437,17 @@ class App(ctk.CTk):
                     messagebox.showerror(t("wrong_code_title"), t("wrong_code_msg"))
             code = CodeBoxes(box, on_enter=confirm)
             code.pack(pady=8)
-            ctk.CTkButton(box, text=t("confirm"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
-                          height=40, command=confirm).pack(pady=14)
+            self.main_button(box, next_text or t("confirm"), confirm).pack(pady=(8, 0))
 
         def step_codes():
-            self.clear(box)
-            codes = vt.new_recovery_codes()
-            ctk.CTkLabel(box, text=t("rc_title"), font=(UI, 18, "bold"),
-                         text_color=COLOR_TEXT).pack(pady=(0, 6))
-            ctk.CTkLabel(box, text=t("rc_text"), text_color=COLOR_TEXT_SECONDARY).pack()
-            tb = ctk.CTkTextbox(box, width=400, height=200, font=("Consolas", 16),
-                                fg_color=COLOR_CARD, text_color=COLOR_TEXT)
-            tb.insert("1.0", "\n".join(codes))
-            tb.configure(state="disabled")
-            tb.pack(pady=12)
-
-            def copy():
-                self.to_clipboard("\n".join(codes))
-                copy_btn.configure(text=t("copied"))
-            copy_btn = ctk.CTkButton(box, text=t("copy"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, command=copy)
-            copy_btn.pack()
-            done = ctk.CTkButton(box, text=t("done"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=40,
-                                 state="disabled", command=lambda: on_done(secret, codes))
+            box = page(2, step_scan)
+            self.heading(box, t("rc_save"), t("rc_short"))
+            self.codes_box(box, codes)
+            done = self.main_button(box, next_text or t("done"), lambda: on_done(secret, codes))
+            done.configure(state="disabled")
             saved = ctk.CTkCheckBox(box, text=t("saved_check"), text_color=COLOR_TEXT, fg_color=COLOR_PRIMARY,
                                     command=lambda: done.configure(state="normal" if saved.get() else "disabled"))
-            saved.pack(pady=16)
+            saved.pack(pady=14)
             done.pack()
 
         step_scan()
@@ -1129,6 +1456,7 @@ class App(ctk.CTk):
     def main_ui(self):
         """The logo and the search at the top, the pantry in the middle, three buttons at the bottom."""
         self.rerender = self.main_ui
+        self.minsize(560, 520)
         self.clear()
         nav = ctk.CTkFrame(self, fg_color=COLOR_SIDEBAR, corner_radius=0, height=76)
         nav.pack(side="bottom", fill="x")
@@ -1169,6 +1497,8 @@ class App(ctk.CTk):
         self.tiles = Tiles(self.pantry, self.select, UI)
         self.refresh()
         self._nav_mark()
+        self._draw_news()
+        self.news_check()
 
     def _resized(self, width):
         narrow, self._body_width = self._narrow(), width
@@ -1322,12 +1652,22 @@ class App(ctk.CTk):
         row("language", t("st_lang"), LANGUAGES[i18n.get_lang()], redraw(lambda: self._choose(
             t("st_lang"), list(LANGUAGES.items()), i18n.get_lang(), self.set_language)))
         row("grow", t("st_grow"), t("st_grow_sub"), redraw(self.change_grow), settings.get("grow") is not False)
+        section(t("sec_news"))
+        on = settings.get("news") is True
+        row("bell", t("st_news"), t("st_news_on" if on else "st_news_off"), redraw(self.change_news), on)
+        row("reset", t("st_news_now"), t("st_news_have", v=APP_VERSION), lambda: self.news_check(by_hand=True))
         section(t("sec_data"))
         row("export", t("st_export"), t("st_export_sub"), self.export_vault)
         row("import", t("st_import"), t("st_import_sub"), self.show_restore)
         section(t("sec_reset"))
         row("reset", t("st_reset_set"), t("st_reset_set_sub"), self.reset_settings)
         row("wipe", t("st_wipe"), t("st_wipe_sub"), self.wipe_all)
+        if support.on():
+            section(t("pay_section"))
+            card = ctk.CTkFrame(box["now"], fg_color="transparent")
+            card.pack(fill="x", padx=20, pady=(4, 16))
+            self.pay_button(card).pack(side="right", padx=(12, 0))
+            ctk.CTkLabel(card, text=t("pay_free"), font=(UI, 14), text_color=COLOR_TEXT, anchor="w", justify="left", wraplength=230).pack(side="left", fill="x", expand=True)
         foot = ctk.CTkFrame(body, fg_color="transparent")
         foot.pack(pady=26)
         logo = self.logo(48)
@@ -1612,7 +1952,7 @@ class App(ctk.CTk):
         for n, c in enumerate(sync.COLORS):
             b = ctk.CTkButton(line, text="", width=48, height=48, corner_radius=24, fg_color=c, hover_color=c, border_width=3,
                               command=lambda n=n: (look_.update(color=n), mark()))
-            b.pack(side="left", padx=4)
+            b.grid(row=n // 8, column=n % 8, padx=4, pady=4)
             colors[n] = b
         mark()
         self._shape_buttons, self._color_buttons = shapes, colors   # for tests
@@ -1684,9 +2024,9 @@ class App(ctk.CTk):
                              command=command)
 
     def help_button(self):
-        """Top left of the first screens. Without a vault there is only one thing to help with: the backup."""
+        """Top left of the login screen."""
         ctk.CTkButton(self, text=t("help"), image=settings_icon("help"), width=104, height=36, fg_color=COLOR_CARD, text_color=COLOR_TEXT,
-                      command=self.show_help if vt.vault_path().exists() else self.show_restore).place(x=20, y=20)
+                      command=self.show_help).place(x=20, y=20)
 
     def _help_page(self, title, text=""):
         """An empty page of the Help window, which opens if it is not there yet. Fill it, then call _help_fit()."""
@@ -1714,7 +2054,9 @@ class App(ctk.CTk):
         win.geometry(f"{math.ceil(w / k)}x{math.ceil(h / k)}+{max(x, 0)}+{max(y, 0)}")
 
     def close_help(self, keep=False):
-        """keep=True: the backup being restored is still needed (the new password comes next)."""
+        """keep=True: the backup being restored is still needed (the new password comes next). So it is during the first run, where
+        the page under this window works on it."""
+        keep = keep or self._first_run()
         win, self._help_win = self._help_win, None
         if win is not None and win.winfo_exists():
             win.destroy()
@@ -1724,11 +2066,15 @@ class App(ctk.CTk):
             self.source = None
             vt.drop_stage()
 
+    def _first_run(self):
+        """There is no vault on this computer yet."""
+        return not self.vault and not vt.vault_path().exists()
+
     def show_help(self):
         f = self._help_page(t("help_title"))
         for icon, title, need, command in (("password", "forgot_pw", "forgot_need", self.show_forgot),
                                            ("authenticator", "lost_auth", "auth_need", self.show_lost_auth),
-                                           ("backup", "restore_title", "restore_need", self.show_restore)):
+                                           ("backup", "restore_title", "restore_need", self.show_restore))[:2 if self._first_run() else 3]:
             b = ctk.CTkButton(f, text=t(title) + "\n" + t("need", x=t(need)), image=settings_icon(icon), anchor="w", width=400, height=68,
                               fg_color=COLOR_CARD, text_color=COLOR_TEXT, border_width=1, corner_radius=8, font=(UI, 13),
                               border_color=COLOR_PRIMARY_TEXT if icon == "backup" else COLOR_BORDER, command=command)
@@ -1740,7 +2086,7 @@ class App(ctk.CTk):
 
     def _help_back(self, f):
         """Back: from a page about the backup to the restore page, otherwise to the list."""
-        self.link_button(f, t("back"), self.show_restore if self.source else self.show_help).pack(pady=(4, 0))
+        self.link_button(f, t("back"), self.show_restore if self.source and not self._first_run() else self.show_help).pack(pady=(4, 0))
         self._help_fit()
 
     def show_lost_auth(self):
@@ -1777,8 +2123,8 @@ class App(ctk.CTk):
             self.link_button(f, t("close"), self.close_help).pack(pady=(4, 0))
         self._help_fit()
 
-    def pick_backup(self):
-        path = filedialog.askopenfilename(parent=self._help_win, title=t("restore_pick"), filetypes=[("NSS backup", "*.json"), ("*", "*.*")])
+    def pick_backup(self, first=False):
+        path = filedialog.askopenfilename(parent=self._help_win or self, title=t("restore_pick"), filetypes=[("NSS backup", "*.json"), ("*", "*.*")])
         if not path:
             return
         try:
@@ -1788,12 +2134,13 @@ class App(ctk.CTk):
         except (OSError, UnicodeDecodeError):
             return messagebox.showerror(t("error"), t("file_read_err"))
         self.source_name, self._new_drive = Path(path).name, None
-        self.show_restore()
+        self.setup_unlock() if first else self.show_restore()
 
     def _put_in_place(self, v):
         """The backup was opened: now it becomes the vault. True if there is nothing to do or it worked."""
         if not self.source:
             return True
+        first = self._first_run()
         try:
             v.put_in_place()
         except OSError as e:
@@ -1808,7 +2155,8 @@ class App(ctk.CTk):
                 v.save()
             except OSError:                                       # the vault is in its place; the account can be connected again
                 v.data.pop("drive", None)
-        messagebox.showinfo(t("restore_title"), t("restore_done"))
+        if not first:
+            messagebox.showinfo(t("restore_title"), t("restore_done"))
         return True
 
     def show_forgot(self):
@@ -1878,12 +2226,15 @@ class App(ctk.CTk):
                 left = v.finish_recovery(p1.get())
             except OSError as e:
                 return messagebox.showerror(t("error"), t("save_failed", e=e))
+            first = self._first_run()
             if not self._put_in_place(v):
                 return self.show_login() if vt.vault_path().exists() else self.show_setup()
             self.vault, self.last_activity, self._sizes, self.selected = v, time.time(), None, None
             codes, v.new_codes = v.new_codes, None
             if not codes:
                 messagebox.showinfo(t("newpw_title"), t("newpw_done2" if two else "newpw_done", n=left))
+            if first and not codes:
+                return self.setup_news(t("first_done"))
             self.main_ui()
             if codes:                                    # a vault of NSS 1.1: every old code was replaced
                 self.show_codes(codes, t("codes_new_title"), t("migr_text"))
@@ -1892,18 +2243,12 @@ class App(ctk.CTk):
 
     # ------------------------------------------------------ codes, password, reset
     def show_codes(self, codes, title, text):
-        """Shows recovery codes once, with a copy button and an "I've saved them" check."""
-        win = Window(self, title, "520x640")
+        """Shows recovery codes once, with Copy, Print and an "I've saved them" check."""
+        win = Window(self, title, "520x690")
         win.protocol("WM_DELETE_WINDOW", lambda: None)            # they cannot be skipped
         ctk.CTkLabel(win, text=title, font=TITLE, text_color=COLOR_TEXT).pack(pady=(20, 6))
         ctk.CTkLabel(win, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=420, justify="center").pack(padx=20)
-        tb = ctk.CTkTextbox(win, width=400, height=200, font=("Consolas", 16), fg_color=COLOR_CARD, text_color=COLOR_TEXT)
-        tb.insert("1.0", "\n".join(codes))
-        tb.configure(state="disabled")
-        tb.pack(pady=12)
-        copy_btn = ctk.CTkButton(win, text=t("copy"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT,
-                                 command=lambda: (self.to_clipboard("\n".join(codes)), copy_btn.configure(text=t("copied"))))
-        copy_btn.pack()
+        self.codes_box(win, codes)
         done = ctk.CTkButton(win, text=t("done"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=40, state="disabled",
                              command=win.destroy)
         saved = ctk.CTkCheckBox(win, text=t("saved_check"), text_color=COLOR_TEXT, fg_color=COLOR_PRIMARY,
@@ -1969,7 +2314,7 @@ class App(ctk.CTk):
             self.after(150, lambda: self.show_codes(codes, t("codes_new_title"), t("rc_text")))
         return self.ask_password(t("st_codes"), t("codes_new_text"), (), t("make_codes"), ok)
 
-    RESET_KEYS = ("lang", "autolock", "leave_lock", "browser", "grow", "drive_auto")
+    RESET_KEYS = ("lang", "autolock", "leave_lock", "browser", "grow", "drive_auto", "news", "news_at", "news_tag")
 
     def reset_settings(self):
         """Puts the settings back as at the start. The vault and the passwords stay."""
@@ -2042,7 +2387,7 @@ class App(ctk.CTk):
                 return messagebox.showerror(t("error"), t("save_failed", e=e), parent=win)
             win.destroy()
             self.toast(t("new_auth_active"))
-        self.build_enroll(box, done)
+        self.build_enroll(lambda _n, _back: (self.clear(box), box)[1], done)
 
 
 if __name__ == "__main__":

@@ -7,8 +7,11 @@ import android.content.ClipDescription;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.print.PrintManager;
+import android.text.TextUtils;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
@@ -34,10 +37,10 @@ import java.util.Map;
  *
  * - The files are served from a private https address that exists only inside the app.
  * - Every other request (any other host, any other scheme) is blocked: the page has no network. The app itself uses it only for
- *   Google Drive, if the person connects an account (Drive.java).
+ *   Google Drive, if the person connects an account (Drive.java), and to look for a new version, if the person says yes (News.java).
  * - Screenshots and the recent-apps thumbnail are disabled (FLAG_SECURE).
  * - A small bridge (DNMNative) gives the page what a browser cannot: sensitive-flagged clipboard copies,
- *   saving the exported file, Google Drive and opening an Authenticator app.
+ *   saving the exported file, Google Drive, printing the recovery codes and opening an Authenticator app.
  */
 public class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -48,9 +51,11 @@ public class MainActivity extends Activity {
     private static final int REQ_ACCOUNT = 3;
 
     private WebView web;
+    private WebView paper;                     // the page being printed: Android reads it until the print window closes
     private ValueCallback<Uri[]> chooser;
     private byte[] pendingSave;
     private Drive drive;
+    private Drive.Page page;                  // where the answers of Drive.java and News.java go
 
     @Override
     protected void onCreate(Bundle state) {
@@ -79,13 +84,14 @@ public class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setUserAgentString(s.getUserAgentString() + " DNMVaultApp");
 
-        drive = new Drive(this, REQ_ACCOUNT, new Drive.Page() {
+        page = new Drive.Page() {
             public void tell(final String json) {
                 runOnUiThread(new Runnable() {
                     public void run() { if (web != null) web.evaluateJavascript("window.nssDrive && window.nssDrive(" + json + ")", null); }
                 });
             }
-        });
+        };
+        drive = new Drive(this, REQ_ACCOUNT, page);
         web.addJavascriptInterface(new Bridge(), "DNMNative");
         web.setWebViewClient(new AppClient());
         web.setWebChromeClient(new WebChromeClient() {
@@ -199,6 +205,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String bioStatus() { return Biometric.status(MainActivity.this); }
 
+        /** What is saved in this phone and NSS can use: "f" fingerprint, "v" face, "fv" both, "" nothing. */
+        @JavascriptInterface
+        public String bioKinds() { return Biometric.kinds(MainActivity.this); }
+
         /** Turns fingerprint unlock on for this vault key. The answer arrives in window.nssBio({op:"enable",ok,...}). */
         @JavascriptInterface
         public void bioEnable(final String vaultKeyB64, final String title, final String subtitle, final String cancel) {
@@ -235,6 +245,27 @@ public class MainActivity extends Activity {
         /** The answer arrives in window.nssDrive({id: key, ok, value | error}). */
         @JavascriptInterface
         public void drive(String op, String id, String text, int key) { drive.run(op, id, text, key); }
+
+        /** The number of the last release on GitHub. The answer arrives in window.nssDrive({id: key, ok, value | error}). */
+        @JavascriptInterface
+        public void news(int key) { News.latest(key, page); }
+
+        /** Opens the donation page in the browser: PayPal, nothing else. */
+        @JavascriptInterface
+        public void openPayPal(String url) {
+            if (url == null || !(url.startsWith("https://paypal.me/") || url.startsWith("https://www.paypal.com/"))) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException ignored) { }
+        }
+
+        /** Opens the page of the releases in the browser. */
+        @JavascriptInterface
+        public void openReleases() {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(News.PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException ignored) { }
+        }
 
         @JavascriptInterface
         public String bioMode() { return Biometric.mode(MainActivity.this); }
@@ -335,7 +366,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Opens an otpauth:// link in an Authenticator app. Returns false if no app handles it. */
+        /** Opens an otpauth:// link: Android shows its list of Authenticator apps, every time. Returns false if there is none. */
         @JavascriptInterface
         public boolean openUri(String uri) {
             if (uri == null || !uri.startsWith("otpauth://")) return false;
@@ -345,11 +376,39 @@ public class MainActivity extends Activity {
                 // Open the Authenticator as its own task, so it shows up as a separate card in Android's recent apps
                 // and the user can switch between it and this app instead of having to press Back.
                 view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(view);
+                if (getPackageManager().queryIntentActivities(view, PackageManager.MATCH_DEFAULT_ONLY).isEmpty()) return false;
+                Intent list = Intent.createChooser(view, null);
+                list.putExtra("android.intent.extra.AUTO_LAUNCH_SINGLE_CHOICE", false);
+                startActivity(list);
                 return true;
             } catch (ActivityNotFoundException e) {
                 return false;
             }
+        }
+
+        /** Prints a few lines with Android's own print window. Nothing is saved. Returns false if this Android cannot print. */
+        @JavascriptInterface
+        public boolean print(final String title, final String text) {
+            if (!getPackageManager().hasSystemFeature("android.software.print")) return false;
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    if (paper != null) paper.destroy();
+                    paper = new WebView(MainActivity.this);          // JavaScript is off here, and there is nothing to load
+                    paper.setWebViewClient(new WebViewClient() {
+                        private boolean sent;
+                        @Override
+                        public void onPageFinished(WebView view, String url) {
+                            PrintManager printer = (PrintManager) getSystemService(Context.PRINT_SERVICE);
+                            if (sent || printer == null || isFinishing()) return;
+                            sent = true;
+                            printer.print("NSS", view.createPrintDocumentAdapter("NSS"), null);
+                        }
+                    });
+                    paper.loadDataWithBaseURL(null, "<!doctype html><meta charset=utf-8><h1 style='font:bold 18pt sans-serif'>" + TextUtils.htmlEncode(title)
+                            + "</h1><pre style='font:12pt/2 monospace'>" + TextUtils.htmlEncode(text) + "</pre>", "text/html", "UTF-8", null);
+                }
+            });
+            return true;
         }
     }
 
@@ -418,6 +477,8 @@ public class MainActivity extends Activity {
         drive.close();
         if (web != null) web.destroy();
         web = null;
+        if (paper != null) paper.destroy();
+        paper = null;
         super.onDestroy();
     }
 }

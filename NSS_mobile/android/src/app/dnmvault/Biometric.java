@@ -110,6 +110,14 @@ final class Biometric {
         return quickEnabled(c) ? "on" : "off";
     }
 
+    /** Which question to ask at the end of the first run: "f" fingerprint, "v" face, "fv" both, "" none. Android does not say whether a
+     *  face is saved when there is a fingerprint too: a phone with a face reader then counts as having both. */
+    static String kinds(Context c) {
+        boolean finger = "off".equals(status(c)) && fingerprintEnrolled(c);
+        boolean face = "off".equals(quickStatus(c)) && c.getPackageManager().hasSystemFeature("android.hardware.biometrics.face");
+        return (finger ? "f" : "") + (face ? "v" : "");
+    }
+
     private static void deleteKey(String alias) {
         try {
             KeyStore ks = KeyStore.getInstance("AndroidKeyStore");

@@ -108,13 +108,16 @@ The browser says that the extension can read and change data on websites. It nee
 
 ## First start
 
-1. **Choose a master password**, the only one you will have to remember. Four random words work well, for example `tomato lantern bicycle orbit`.
-2. **Scan the QR code** with Google Authenticator, Microsoft Authenticator or a similar app, and type the 6-digit code.
-3. **Write the 8 recovery codes on paper.** They are shown only once.
-4. **Add your first account**, or log in to a website and press **Save**.
-5. If you want the same accounts on your other devices, [connect Google Drive](#google-drive).
+NSS asks one thing at a time. **This is my first device** makes a new vault:
 
-Do you already use NSS on another device? Choose **I already have a vault.json (import)** on the first screen instead: from there you can also take the vault from Google Drive.
+1. **Choose a master password**, the only one you will have to remember. Four random words work well, for example `tomato lantern bicycle orbit`.
+2. **Link your Authenticator** (Google Authenticator, Microsoft Authenticator or a similar app) and type the 6-digit code. On the computer you scan a QR code; on the phone NSS opens the app for you.
+3. **Save the 8 recovery codes**: copy them or print them. They are shown only once.
+4. **Connect Google Drive** if you want the same accounts on your other devices, or do it [later](#google-drive).
+
+**I already use NSS elsewhere** brings your accounts here, from Google Drive or from a backup file. Use the master password and the Authenticator code you already have: there is nothing new to add to the Authenticator.
+
+At the end the phone asks if you want to get in with your fingerprint or face, and NSS asks if it should [tell you about new versions](#new-versions).
 
 ## Every day
 
@@ -126,7 +129,7 @@ Do you already use NSS on another device? Choose **I already have a vault.json (
 | Unlock with your finger or face | On the phone, **Settings > Fingerprint** or **Face recognition** |
 | Have the same accounts everywhere | **Settings > Google Drive** on each device |
 | Keep a copy in a file | **Settings > Export vault** |
-| Change the picture of an account | Tap it, then **Edit**: sixteen shapes of pasta, eight colors, or your own icon |
+| Change the picture of an account | Tap it, then **Edit**: sixteen shapes of pasta, sixteen colors, or your own icon |
 | Change when NSS locks itself | **Settings > Auto-lock** |
 | Have all the tiles equal | **Settings > Bigger when used more** |
 
@@ -144,6 +147,10 @@ In **Settings > Google Drive** press **Connect Google account**, on every device
 
 Does it say that Google Drive is not set up? NSS has to be [registered with Google](#set-up-google-drive) first, by whoever builds it.
 
+### New versions
+
+If you say yes, NSS asks GitHub once a day for the number of the last release. When there is a newer one, a notice stands above your accounts every time you open NSS, until you install it. GitHub sees your internet address, like every website you open, and nothing about your vault. NSS never downloads or installs anything by itself. You can change your mind, or check by hand, in **Settings > Updates**.
+
 ### If you lose something
 
 Press **Help**, at the top left of the login screen, on the phone and on the computer.
@@ -153,7 +160,7 @@ Press **Help**, at the top left of the login screen, on the phone and on the com
 | The master password | **Help > I forgot my password**, then a recovery code and the Authenticator code |
 | The Authenticator | **Help > I lost my Authenticator**, then your password and a recovery code |
 | Both | **Help > I forgot my password > I lost the Authenticator too**, then two different recovery codes |
-| The device | Install NSS on the new one and choose **Help > Reinstall NSS from a backup**: from Google Drive or from your file |
+| The device | Install NSS on the new one and choose **I already use NSS elsewhere**: from Google Drive or from your file |
 | The way into this vault, but you have a backup you can open | **Help > Reinstall NSS from a backup** |
 
 **Reinstall NSS from a backup** is like a new installation that starts from your `.json` file, or from the copy on Google Drive:
@@ -172,13 +179,13 @@ Install 2.1 over 2.0: the vault stays where it is. Three things changed:
 
 - Every account gets a shape of pasta and a color; you can change them with **Edit**. The color themes are gone.
 - The automatic backup file is gone: Google Drive takes its place, and **Export vault** still makes a file when you want one. NSS does not touch the backup file you already have. Delete it when you no longer need it.
-- The Android app now asks for the internet permission. It uses it only for Google Drive.
+- The Android app now asks for the internet permission. It uses it only for Google Drive and, if you say yes, to look for new versions.
 
 ### Coming from 1.0 or 1.1
 
 1. **Export your vault first**, and keep the copy until you have checked that everything is there.
 2. Update NSS on **all** your devices. Older versions cannot open a vault converted by 2.0.
-   **On Android** 2.0 is signed with a new key, so it cannot install over 1.x: check that you have the exported file **outside the app**, uninstall the old NSS, install the new one and choose **I already have a vault.json (import)**.
+   **On Android** 2.0 is signed with a new key, so it cannot install over 1.x: check that you have the exported file **outside the app**, uninstall the old NSS, install the new one and choose **I have a backup file**.
 3. Log in with your password. NSS converts the vault and shows **8 new recovery codes**: save them, the old ones stop working.
 4. Turn fingerprint or face unlock and autofill on again.
 5. When everything works, delete old backups and exports: the old codes still open them.
@@ -196,7 +203,7 @@ Install 2.1 over 2.0: the vault stays where it is. Three things changed:
 | Wrong logins | A wait of 2, 4, 8, up to 60 seconds |
 | Fingerprint and face | The vault key is kept by the phone's secure hardware (Android Keystore) |
 | Clipboard | Cleared after 30 seconds and when NSS locks; on Windows it stays out of the clipboard history |
-| Network | Used only for Google Drive, only if you connect an account, only with Google's addresses. On the phone the page that holds your passwords has no network at all |
+| Network | Used for Google Drive, only if you connect an account, and to ask GitHub for the last version number, only if you say yes or press **Check now**. Nothing else. On the phone the page that holds your passwords has no network at all |
 | Google Drive | The file is the same encrypted vault. NSS asks only for its own hidden folder (`drive.appdata`). On the computer the Google key is kept inside the encrypted vault; on the phone Android keeps it |
 
 **Quantum computers** threaten public-key cryptography. NSS does not rely on it to protect your vault: AES-256 and Argon2id are not broken by any known quantum attack.
@@ -246,12 +253,13 @@ Phone and computer use the same file. On the desktop, `settings.json` next to it
 | Path | What it is |
 | --- | --- |
 | `NSS_mobile/docs/` | The app's screens and encryption (JavaScript): `app.js`, `vault.js`, `sync.js`, `drive.js`, `match.js`, `i18n.js`, `style.css` |
-| `NSS_mobile/android/` | The Android side (Java): fingerprint, autofill, Google Drive |
+| `NSS_mobile/android/` | The Android side (Java): fingerprint, autofill, Google Drive, printing, new versions |
 | `NSS_desktop/main.py` | The desktop window |
 | `NSS_desktop/vault.py` | Encryption, login codes, recovery. No interface code |
 | `NSS_desktop/build.bat`, `build.sh`, `build_app.py` | They make the program for Windows and Linux |
 | `NSS_desktop/look.py`, `tiles_tk.py` | Colors, shapes of pasta and the tiles |
 | `NSS_desktop/gdrive.py`, `drive_sync.py`, `sync.py` | Google Drive: the network, when to sync, how two copies are put together |
+| `NSS_desktop/printer.py`, `news.py`, `support.py` | Printing the recovery codes, looking for a new version, the donation button |
 | `NSS_desktop/browser_extension/` | The extension for Chrome, Edge and Brave |
 | `NSS_desktop/browser_link.py`, `nss_host.py`, `sitematch.py` | The desktop side of the extension |
 | `media/` | The video |
@@ -307,6 +315,7 @@ cd NSS_desktop                               # on Linux without a screen, put "x
 python tests/test_vault.py                   # encryption, codes, files
 python tests/test_security.py                # tampered vaults, weak passwords
 python tests/test_browser.py                 # the extension's side of NSS
+python tests/test_first_run.py               # first start, on the first device and on the others
 python tests/test_v11.py                     # recovery, reset
 python tests/test_v12.py                     # vault format 4, conversion of older vaults
 python tests/test_help.py                    # Help: lost password or Authenticator, restore from a backup

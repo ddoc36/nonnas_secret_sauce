@@ -69,9 +69,9 @@ assert not win.winfo_exists() and sorted(e["site"] for e in app.vault.entries) =
 assert len(app.tiles.boxes) == 4 and vt.Vault.open(vt.vault_path(), A); app.destroy()
 
 # a new computer: restored from Drive, and connected at once
-app = start("c"); pump(); app.show_restore(); pump(); btn(app._help_win, "From Google Drive").invoke(); until(lambda: app.source, "the file comes from Drive"); pump()
-app.hp_ent.insert(0, A); app.hc_ent.insert(0, pyotp.TOTP(secret_a).at(time.time() + 30)); btn(app._help_win, "Check and restore").invoke()
-until(lambda: app.vault, "opened"); until(lambda: app.drive.status == "ok", "and still connected"); assert len(app.vault.entries) == 4 and app.drive.info["account"] == "nonna@example.com"; msgs.clear()
+app = start("c"); pump(); app.setup_find(); pump(); next(x for x in walk(app) if getattr(x, "title", None) == "Google Drive" and hasattr(x, "invoke")).invoke(); until(lambda: app.source, "the file comes from Drive"); pump()
+app.p_ent.insert(0, A); app.c_ent.insert(0, pyotp.TOTP(secret_a).at(time.time() + 30)); btn(app, "Open the vault").invoke()
+until(lambda: app.vault, "opened"); pump(); btn(app, "No, thanks").invoke(); pump(); btn(app, "Open the pantry").invoke(); until(lambda: app.drive.status == "ok", "and still connected"); assert len(app.vault.entries) == 4 and app.drive.info["account"] == "nonna@example.com"; msgs.clear()
 app.open_menu(); app.drive_disconnect(); win, go = app._bye_win; go(False); pump(1); assert "drive" not in app.vault.data and Google.files and ("POST", "/revoke") not in Google.log; print("  ok disconnect keeps the copy")
 app.drive_connect(); until(lambda: app.drive.status == "ok", "connected again"); app.drive_disconnect(); app._bye_win[1](True); until(lambda: not Google.files, "disconnect and delete"); pump(.5)
 assert ("POST", "/revoke") in Google.log and not msgs and len(app.vault.entries) == 4

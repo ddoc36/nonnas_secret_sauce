@@ -18,7 +18,7 @@ for (const c of C.ranks) {
   ok(same(S.ranking(l), c.out) && S.ranking(l, false).every(([, s]) => s === 0), "ranking " + c.uses);
 }
 const old = structuredClone(C.old); await S.fill(old, true); console.log("ids", JSON.stringify(old.map((e) => e.id)));
-const bad = { id: 5, mod: -1, pasta: "ruota", color: 8, use: { a: [1], b: [1, 2], c: [true, 1] } }; S.clean(bad); ok(same(bad, { use: { b: [1, 2] } }), "crafted fields");
+const bad = { id: 5, mod: -1, pasta: "ruota", color: 16, use: { a: [1], b: [1, 2], c: [true, 1] } }; S.clean(bad); ok(same(bad, { use: { b: [1, 2] } }), "crafted fields");
 
 const PW = "tomato lantern bicycle orbit", none = async () => {};
 const a = await V.Vault.create(PW, V.newSecret(), V.newRecoveryCodes(), none), b = await V.Vault.create("another long sentence 9", V.newSecret(), V.newRecoveryCodes(), none);

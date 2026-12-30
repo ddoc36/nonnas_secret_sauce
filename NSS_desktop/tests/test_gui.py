@@ -35,29 +35,29 @@ PWD = "password-di-prova-123"
 
 # ---------- primo avvio ----------
 app = main.App(); app.geometry("1100x700+0+0"); pump(app); shot(app, "1_setup")
+next(w for w in walk(app) if getattr(w, "title", None) == "This is my first device" and hasattr(w, "invoke")).invoke(); pump(app)
 pw_box = entry(app, "Master Password"); assert pw_box.state["hidden"] and pw_box.eye.cget("text") == "Show"
 pw_box.eye.invoke(); assert not pw_box.state["hidden"] and pw_box.eye.cget("text") == "Hide"        # show / hide switch
 pw_box.eye.invoke(); assert pw_box.state["hidden"]
-assert any(isinstance(w, ctk.CTkLabel) and w.cget("text") == "Nonna's Secret Sauce" for w in walk(app))
 entry(app, "Master Password").insert(0, PWD)
 entry(app, "Repeat Master Password").insert(0, "diversa-diversa")
-btn(app, "CONTINUE").invoke(); assert msgs.pop()[0] == "showwarning"          # don't match
+btn(app, "NEXT").invoke(); assert msgs.pop()[0] == "showwarning"          # don't match
 entry(app, "Repeat Master Password").delete(0, "end"); entry(app, "Repeat Master Password").insert(0, PWD)
-btn(app, "CONTINUE").invoke(); pump(app); shot(app, "2_qr")
+btn(app, "NEXT").invoke(); pump(app); shot(app, "2_qr")
 key = next(w for w in walk(app) if isinstance(w, ctk.CTkEntry) and w.cget("state") == "readonly")
 secret = key.get().replace(" ", ""); assert len(secret) == 32
 code_e = codebox(app)
 code_e.insert(0, "000000" if pyotp.TOTP(secret).now() != "000000" else "111111")
-btn(app, "CONFIRM").invoke(); assert msgs.pop()[0] == "showerror"            # codice errato
+btn(app, "NEXT").invoke(); assert msgs.pop()[0] == "showerror"            # codice errato
 code_e.delete(0, "end"); code_e.insert(0, pyotp.TOTP(secret).now()); assert len(code_e.get()) == 6
-btn(app, "CONFIRM").invoke(); pump(app); shot(app, "3_codici")
+btn(app, "NEXT").invoke(); pump(app); shot(app, "3_codici")
 tb = next(w for w in walk(app) if isinstance(w, ctk.CTkTextbox)); codes = tb.get("1.0", "end").split()
 assert len(codes) == 8
-assert btn(app, "DONE").cget("state") == "disabled"
+assert btn(app, "NEXT").cget("state") == "disabled"
 chk = next(w for w in walk(app) if isinstance(w, ctk.CTkCheckBox)); chk.toggle()
-assert btn(app, "DONE").cget("state") == "normal"
+assert btn(app, "NEXT").cget("state") == "normal"
 btn(app, "COPY").invoke(); assert app.clipboard_get().split() == codes
-btn(app, "DONE").invoke(); pump(app); time.sleep(0.3); pump(app)
+btn(app, "NEXT").invoke(); pump(app); btn(app, "LATER").invoke(); pump(app); btn(app, "NO, THANKS").invoke(); pump(app); btn(app, "OPEN THE PANTRY").invoke(); pump(app); time.sleep(0.3); pump(app)
 assert (tmp / "vault.json").exists() and app.vault is not None
 print("setup OK, voci:", len(app.vault.entries))
 # lista vuota: messaggio di benvenuto e pulsante
@@ -173,13 +173,19 @@ main.messagebox.askyesno = lambda *a, **k: True
 app.change_autolock("off"); app.last_activity = 0; app._check_idle(); assert app.vault and app._rise is None and main.settings.get("autolock") == "off"
 app.change_autolock("5"); app.last_activity = time.time(); main.messagebox.askyesno = real_ask
 app.autolock = "5"; app.last_activity = time.time() - 280; app._check_idle(); assert app.vault is not None and app._rise is None
+def drained():                                                                                        # however slow the computer is
+    start = time.time()
+    while app._rise is not None:
+        assert time.time() - start < 10, "the sauce is still there"
+        pump(app, 1)
+    print(f"sauce gone in {time.time() - start:.1f}s")
 # last 10 seconds: the sauce rises; a movement makes it drain and the vault stays open
 app.last_activity = time.time() - 295; app._check_idle(); pump(app, 40); assert app._rise is not None and app.vault is not None
 shot(app, "8b_sauce_rising")
-app._touch(); pump(app, 60); assert app._rise is None and app.vault is not None
+app._touch(); drained(); assert app.vault is not None
 # it reaches the top: the app locks under the sauce, then the sauce drains and shows the unlock screen
 app.last_activity = time.time() - 299.3; app._check_idle(); pump(app, 50); assert app.vault is None
-pump(app, 80); assert app._rise is None and codebox(app)
+drained(); assert codebox(app)
 attempt(PWD, pyotp.TOTP(secret).at(time.time() + 60)) if False else None
 app.last_activity = time.time() - 301; app._check_idle(); pump(app); assert app.vault is None and codebox(app)
 app.autolock = "30"; app.last_activity = time.time(); app._check_idle()
@@ -220,7 +226,7 @@ used |= {"al_" + k for k in main.AUTOLOCK} | {"err_incompatible", "err_unreadabl
 assert used <= set(i18n.STRINGS["en"]), used - set(i18n.STRINGS["en"])
 for lang in ("en", "it"):                                     # every placeholder formats in both languages
     for k, v in i18n.STRINGS[lang].items():
-        v.format(n=1, a="x", s=1, e="x", f="x", w="x", b="x", d="x", x="x")
+        v.format(n=1, a="x", s=1, e="x", f="x", w="x", b="x", d="x", x="x", v="x", p="x", m=1)
 assert i18n.get_lang() == "en"
 app.change_language("Italiano"); pump(app)
 assert i18n.get_lang() == "it" and btn(app, "ACCEDI") and btn(app, "Aiuto") and settings.get("lang") == "it"; shot(app, "10_login_it")
