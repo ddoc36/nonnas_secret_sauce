@@ -1627,7 +1627,7 @@ class App(ctk.CTk):
             if not path:
                 return
             try:
-                img = Image.open(path)
+                img = Image.open(path, formats=("PNG", "JPEG", "ICO"))      # nothing else is ever read
                 if img.width * img.height > 40_000_000:      # refuse absurd images instead of filling the memory
                     raise ValueError("image too large")
                 img = img.convert("RGBA")

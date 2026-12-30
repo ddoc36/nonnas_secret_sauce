@@ -31,7 +31,7 @@ def _count(v) -> bool:
 
 def clean(e: dict) -> None:
     """Drops the fields of this file that are not well formed (a crafted vault must not crash NSS)."""
-    if not (isinstance(e.get("id"), str) and 8 <= len(e["id"]) <= 64):
+    if not (isinstance(e.get("id"), str) and 8 <= len(e["id"]) <= 64 and e["id"] != "__proto__"):
         e.pop("id", None)
     if not _count(e.get("mod")):
         e.pop("mod", None)
@@ -41,14 +41,14 @@ def clean(e: dict) -> None:
         e.pop("color", None)
     use = e.get("use")
     if use is not None:
-        ok = {k: v for k, v in use.items() if len(k) <= 64 and isinstance(v, list) and len(v) == 2 and all(map(_count, v))} if isinstance(use, dict) else {}
+        ok = {k: v for k, v in use.items() if len(k) <= 64 and k != "__proto__" and isinstance(v, list) and len(v) == 2 and all(map(_count, v))} if isinstance(use, dict) else {}
         e["use"] = ok
         if not ok:
             e.pop("use")
 
 
 def clean_gone(g) -> dict:
-    return {k: v for k, v in g.items() if len(k) <= 64 and _count(v)} if isinstance(g, dict) else {}
+    return {k: v for k, v in g.items() if len(k) <= 64 and k != "__proto__" and _count(v)} if isinstance(g, dict) else {}
 
 
 def least_used(taken: list, choices) -> object:

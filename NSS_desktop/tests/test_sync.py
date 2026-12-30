@@ -106,4 +106,31 @@ run(a, b, until=lambda: even(a, b)); assert all(f"r{n}" in a.sites() for n in ra
 Google.dead = True; b.s.drive.until = 0; b.s.drive.access = "x"; run(b, until=lambda: b.s.status == "auth"); Google.dead = False
 th, r = a.s.disconnect(delete=True); th.join(5); assert r["ok"] and not Google.files and "drive" not in a.v.data and a.s.status == "off"
 a.s.tick(); assert a.s._box is None and ("POST", "/revoke") in Google.log
+# a redirect is refused: Google's key must not follow it to another address
+import http.server
+import threading
+seen = []
+
+
+class Elsewhere(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        seen.append(self.path)
+        self.send_response(302)
+        self.send_header("Location", "/stolen")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, *x):
+        pass
+
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), Elsewhere)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+try:
+    gdrive._call("GET", f"http://127.0.0.1:{srv.server_port}/first", headers={"Authorization": "Bearer x"})
+    raise SystemExit("redirect followed")
+except gdrive.DriveError:
+    pass
+srv.shutdown()
+assert seen == ["/first"], seen
 print("two computers: OK\nSYNC: ALL OK")

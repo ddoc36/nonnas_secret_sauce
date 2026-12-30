@@ -185,7 +185,7 @@ class BrowserLink:
                 try:
                     msg = json.loads(raw)
                     box["out"] = self.handle(msg) if isinstance(msg, dict) else {"ok": False, "error": "bad_request"}
-                except ValueError:
+                except (ValueError, RecursionError):
                     box["out"] = {"ok": False, "error": "bad_request"}
                 except OSError:
                     box["out"] = {"ok": False, "error": "save_failed"}

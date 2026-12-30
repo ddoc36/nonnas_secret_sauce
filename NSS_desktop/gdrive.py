@@ -14,6 +14,7 @@ import hashlib
 import json
 import secrets
 import socket
+import ssl
 import sys
 import time
 import urllib.error
@@ -54,10 +55,28 @@ def client() -> dict | None:
         return None
 
 
+class _Stay(urllib.request.HTTPRedirectHandler):
+    """Never follows a redirect: urllib would hand Google's key to the other address too."""
+
+    def redirect_request(self, *a):
+        return None
+
+
+def _open(req, timeout):
+    tls = ssl.create_default_context()
+    if sys.platform == "darwin":                             # Python from python.org has no certificates of its own on macOS
+        try:
+            import certifi
+            tls.load_verify_locations(certifi.where())
+        except ImportError:
+            pass
+    return urllib.request.build_opener(_Stay, urllib.request.HTTPSHandler(context=tls)).open(req, timeout=timeout)
+
+
 def _call(method, url, body=None, headers=None, timeout=20):
     req = urllib.request.Request(url, data=body, method=method, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with _open(req, timeout) as r:
             data = r.read(MAX_FILE + 1)
             if len(data) > MAX_FILE:
                 raise DriveError("server", "file too large")
@@ -160,7 +179,7 @@ class Drive:
         try:
             r = json.loads(self._api(*a, **k))
             return r if isinstance(r, dict) else {}
-        except ValueError:
+        except (ValueError, RecursionError):
             raise DriveError("server", "unexpected answer") from None
 
     def account(self) -> str:

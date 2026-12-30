@@ -53,7 +53,7 @@ def icon_image(b64):
     if not b64 or not isinstance(b64, str) or len(b64) > 400_000:
         return None
     try:
-        src = Image.open(io.BytesIO(base64.b64decode(b64, validate=True)))
+        src = Image.open(io.BytesIO(base64.b64decode(b64, validate=True)), formats=("PNG",))
         if src.width * src.height > 1_000_000:                 # a crafted "image bomb" from an imported vault: ignored
             return None
         return src.convert("RGBA")

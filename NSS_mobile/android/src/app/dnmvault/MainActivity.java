@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
         s.setAllowFileAccessFromFileURLs(false);
         s.setAllowUniversalAccessFromFileURLs(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setBlockNetworkLoads(true);          // the page has no network, even if the app has it for Google Drive
         s.setGeolocationEnabled(false);
         s.setSaveFormData(false);
         s.setSupportMultipleWindows(false);

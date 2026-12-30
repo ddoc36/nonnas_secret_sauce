@@ -96,4 +96,9 @@ for f in P.parent.iterdir():
 if os.name != "nt":
     assert stat.S_IMODE(os.stat(P.parent).st_mode) == 0o700 and stat.S_IMODE(os.stat(P).st_mode) == 0o600
 print("data at rest: OK")
+# a file nested thousands of times (an import, or the copy on Google Drive) is refused, not a crash
+try:
+    vt.Vault.open_text("[" * 200_000, "x"); raise SystemExit("nested file accepted")
+except vt.VaultError:
+    pass
 print("SECURITY TESTS: ALL OK")

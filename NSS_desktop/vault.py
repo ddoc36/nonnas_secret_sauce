@@ -212,7 +212,7 @@ def check_blob(text: str) -> dict:
     """
     try:
         blob = json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         raise VaultError("not_vault") from None
     if not isinstance(blob, dict) or blob.get("v") not in (2, 3, 4) or isinstance(blob.get("v"), bool):
         raise VaultError("incompatible")
@@ -376,7 +376,7 @@ class Vault:
             rsalt = base64.b64decode(blob["rsalt"], validate=True) if blob["v"] == 4 else b""
         except InvalidTag:
             raise BadCredentials("Invalid credentials.") from None
-        except (ValueError, KeyError, TypeError):
+        except (ValueError, KeyError, TypeError, RecursionError):
             raise VaultError("unreadable") from None
         data = _clean_entries(data)
         if blob["v"] >= 3:
