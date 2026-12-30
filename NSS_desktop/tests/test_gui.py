@@ -101,7 +101,7 @@ click(gh); assert "Not used yet" in labels(app.panel)
 app._panel_eye.invoke(); assert app._panel_pw.cget("text") == pw; app._panel_eye.invoke(); assert pw not in app._panel_pw.cget("text")
 btn(app.panel, "COPY PASSWORD").invoke(); pump(app); assert app.clipboard_get() == pw and not msgs and app._toast is not None   # toast, not a popup
 assert "Password copied" in labels(app._toast) and any(x.startswith("Clipboard clears in") for x in labels(app._toast)); shot(app, "5a_toast")
-assert "Used once" in labels(app.panel) and list(app.vault.entries[0]["use"].values()) == [[1, 0]]
+assert "Used 1 time" in labels(app.panel) and list(app.vault.entries[0]["use"].values()) == [[1, 0]]
 # tiles grow with use, up to a maximum, and only at the next unlock
 for _ in range(6): app.used(nf, True)
 pump(app); size = lambda i: app.tiles.boxes[i][2] * app.tiles.boxes[i][3]
