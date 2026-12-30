@@ -52,7 +52,7 @@ Android 7 or newer. Filling in logins needs Android 9.
 2. Open the file and allow the install when Android asks.
 3. Open **NSS** and follow [First start](#first-start).
 
-**To let NSS fill in your logins:** in NSS open **Settings > Autofill service** and choose NSS. If you use Chrome, also open Chrome's **Settings > Autofill services**, choose **Autofill using another service** and restart Chrome.
+**To let NSS fill in and save your logins:** in NSS turn on **Settings > Autofill service** and choose NSS. If you use Chrome, NSS then takes you to Chrome's own setting: choose **Autofill using another service** and restart Chrome. When you log in to a website with a login that NSS does not know, Android asks if you want to save it. The same switch turns NSS off.
 
 ### Windows
 

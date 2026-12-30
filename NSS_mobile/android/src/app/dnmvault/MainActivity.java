@@ -294,6 +294,36 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String autofillStatus() { return AutofillSupport.status(MainActivity.this); }
 
+        /** Turns NSS off as autofill service. Returns the new status: "on" if this phone did not allow it. */
+        @JavascriptInterface
+        public String autofillOff() {
+            try { AutofillSupport.turnOff(MainActivity.this); } catch (Throwable t) { /* the status tells */ }
+            return AutofillSupport.status(MainActivity.this);
+        }
+
+        /** "on", "off" or "": does Chrome let NSS fill in? */
+        @JavascriptInterface
+        public String chromeStatus() { return AutofillSupport.chrome(MainActivity.this); }
+
+        @JavascriptInterface
+        public void openChromeSettings() {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try { startActivity(AutofillSupport.chromeIntent()); } catch (Throwable ignored) { }
+                }
+            });
+        }
+
+        /** Android's own page, where the person chooses by hand. */
+        @JavascriptInterface
+        public void openPhoneSettings() {
+            runOnUiThread(new Runnable() {
+                public void run() {
+                    try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Throwable ignored) { }
+                }
+            });
+        }
+
         @JavascriptInterface
         public void openAutofillSettings() {
             runOnUiThread(new Runnable() {
@@ -460,6 +490,13 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onStart() { super.onStart(); tellAway(false); }
+
+    /** Back from a window of Android or of Chrome: the switches in Settings may have changed. */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (web != null) web.evaluateJavascript("window.nssResumed && window.nssResumed()", null);
+    }
 
     /** Back closes an open window of the page, or goes back to the pantry; otherwise the app closes (the unlocked vault is forgotten). */
     @Override

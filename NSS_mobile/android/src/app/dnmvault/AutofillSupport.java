@@ -49,7 +49,7 @@ final class AutofillSupport {
 
     private AutofillSupport() { }
 
-    /** What was found on a page: the website and the fields. Only a page with a password field and an https address counts. */
+    /** What was found on a page: the website and the fields. passId is null on a page that asks only for the name (the password comes on the next one). */
     static final class Page {
         String domain, app = "";
         AutofillId passId, userId;
@@ -72,10 +72,14 @@ final class AutofillSupport {
         p.domain = web[0].toLowerCase(Locale.ROOT);
         int passAt = -1;
         for (int i = 0; i < inputs.size(); i++) if (isPassword(inputs.get(i))) { passAt = i; break; }
-        if (passAt < 0) return null;
-        AssistStructure.ViewNode pn = inputs.get(passAt);
-        p.passId = pn.getAutofillId();
-        p.passText = text(pn);
+        if (passAt < 0) {
+            for (AssistStructure.ViewNode n : inputs) if (isUserName(n)) { p.userId = n.getAutofillId(); p.userText = text(n); return p; }
+            return null;
+        }
+        p.passId = inputs.get(passAt).getAutofillId();
+        for (AssistStructure.ViewNode n : inputs) {           // old, new, new again: the last one that was typed is the password from now on
+            if (isPassword(n) && text(n).length() > 0) p.passText = text(n);
+        }
         for (int i = passAt - 1; i >= 0; i--) {               // the field just before the password is the username / email
             AssistStructure.ViewNode n = inputs.get(i);
             if (!isPassword(n)) { p.userId = n.getAutofillId(); p.userText = text(n); break; }
@@ -119,6 +123,35 @@ final class AutofillSupport {
         return false;
     }
 
+    /** A box for the name or the email, on a page without a password. A search box or a comment does not count. */
+    private static boolean isUserName(AssistStructure.ViewNode n) {
+        if ("email".equals(htmlType(n))) return true;
+        android.view.ViewStructure.HtmlInfo h = n.getHtmlInfo();
+        if (h == null || h.getAttributes() == null) return false;
+        for (android.util.Pair<String, String> a : h.getAttributes()) {
+            if (a.first == null || a.second == null || !a.first.toLowerCase(Locale.ROOT).matches("autocomplete|name|id")) continue;
+            if (a.second.toLowerCase(Locale.ROOT).matches(".*(user|email|login|identifier).*")) return true;
+        }
+        return false;
+    }
+
+    /**
+     * The login to save, from all the pages of this visit (the newest is the last). The password can be on a page before the last
+     * one, because the website has already moved on; the name can be on the page before the password. Only from the same website.
+     */
+    static Page typed(List<android.service.autofill.FillContext> contexts, String ownPackage) {
+        if (contexts == null) return null;
+        Page found = null;
+        for (int i = contexts.size() - 1; i >= 0; i--) {
+            Page p = parse(contexts.get(i).getStructure(), ownPackage);
+            if (p == null) continue;
+            if (found == null) { if (p.passText.length() > 0) found = p; }
+            else if (p.domain.equals(found.domain) && p.userText.length() > 0) found.userText = p.userText;
+            if (found != null && found.userText.length() > 0) return found;
+        }
+        return found;
+    }
+
     private static String text(AssistStructure.ViewNode n) {
         AutofillValue v = n.getAutofillValue();
         return v != null && v.isText() ? v.getTextValue().toString() : "";
@@ -153,9 +186,18 @@ final class AutofillSupport {
         return b.build();
     }
 
-    static SaveInfo saveInfo(Page p) {
-        SaveInfo.Builder sb = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[]{p.passId});
-        if (p.userId != null) sb.setOptionalIds(new AutofillId[]{p.userId});
+    /** A page with only the name: nothing to fill in or to ask, but Android keeps the name for the page with the password. */
+    static FillResponse nameOnly(Page p) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        return new FillResponse.Builder().setSaveInfo(new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, new AutofillId[]{p.userId})
+                .setFlags(SaveInfo.FLAG_DELAY_SAVE).build()).build();
+    }
+
+    static SaveInfo saveInfo(Page p) { return saveInfo(p.passId, p.userId); }
+
+    private static SaveInfo saveInfo(AutofillId passId, AutofillId userId) {
+        SaveInfo.Builder sb = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[]{passId});
+        if (userId != null) sb.setOptionalIds(new AutofillId[]{userId});
         sb.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE);
         return sb.build();
     }
@@ -173,7 +215,8 @@ final class AutofillSupport {
         Dataset.Builder d = new Dataset.Builder(row(c, "NSS"));
         if (userId != null && user != null && user.length() > 0) d.setValue(userId, AutofillValue.forText(user));
         d.setValue(passId, AutofillValue.forText(pass));
-        FillResponse r = new FillResponse.Builder().addDataset(d.build()).build();
+        FillResponse r = new FillResponse.Builder().addDataset(d.build())
+                .setSaveInfo(saveInfo(passId, userId)).build();        // filled in, then corrected by hand: Android offers to save that too
         return new Intent().putExtra(RESULT_KEY, (Parcelable) r);
     }
 
@@ -192,6 +235,11 @@ final class AutofillSupport {
     static String status(Context c) {
         if (Build.VERSION.SDK_INT < 26) return "unsupported";
         try {
+            android.view.autofill.AutofillManager m = c.getSystemService(android.view.autofill.AutofillManager.class);
+            if (m == null || !m.isAutofillSupported()) return "unsupported";
+            if (m.hasEnabledAutofillServices()) return "on";
+        } catch (Throwable t) { /* ask the settings instead */ }
+        try {
             String v = Settings.Secure.getString(c.getContentResolver(), "autofill_service");
             return v != null && v.startsWith(c.getPackageName() + "/") ? "on" : "off";
         } catch (Throwable t) {
@@ -199,6 +247,37 @@ final class AutofillSupport {
         }
     }
 
+    /** Turns NSS off as autofill service. Android lets an app do this only for its own service. */
+    static void turnOff(Context c) {
+        if (Build.VERSION.SDK_INT < 26) return;
+        android.view.autofill.AutofillManager m = c.getSystemService(android.view.autofill.AutofillManager.class);
+        if (m != null) m.disableAutofillServices();
+    }
+
+    private static final String CHROME = "com.android.chrome";
+
+    /** Chrome has a switch of its own: "on" if it asks the phone's service (NSS), "off" if it uses Google's passwords, "" if unknown. */
+    static String chrome(Context c) {
+        android.database.Cursor q = null;
+        try {
+            q = c.getContentResolver().query(android.net.Uri.parse("content://" + CHROME + ".AutofillThirdPartyModeContentProvider/autofill_third_party_mode"),
+                    new String[]{"autofill_third_party_state"}, null, null, null);
+            if (q == null || !q.moveToFirst()) return "";
+            return q.getInt(q.getColumnIndexOrThrow("autofill_third_party_state")) == 1 ? "on" : "off";
+        } catch (Throwable t) {                               // no Chrome, or an old one
+            return "";
+        } finally {
+            if (q != null) q.close();
+        }
+    }
+
+    /** The page of Chrome's settings with that switch. */
+    static Intent chromeIntent() {
+        return new Intent("android.intent.action.APPLICATION_PREFERENCES").addCategory(Intent.CATEGORY_DEFAULT)
+                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(CHROME);
+    }
+
+    /** Only chooses NSS: when NSS is already chosen Android closes it at once, without showing anything. */
     static Intent settingsIntent(Context c) {
         return new Intent("android.settings.REQUEST_SET_AUTOFILL_SERVICE", android.net.Uri.parse("package:" + c.getPackageName()));
     }

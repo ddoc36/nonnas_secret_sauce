@@ -16,7 +16,7 @@ import java.util.List;
  * Lets NSS fill and save logins in the phone's browser.
  *
  * Rules that keep it safe:
- *  - it only reacts to web pages opened over https that have a password field (never to other apps);
+ *  - it only reacts to web pages opened over https that ask for a login (never to other apps);
  *  - it never reads the vault: on a fill request it only answers "tap to unlock NSS"; the logins are shown inside NSS
  *    after the Master Password and Authenticator code, and ONE login goes back to the browser only after a tap;
  *  - a login to save is kept in memory for a few minutes, never on disk, and is stored only after the person confirms in NSS.
@@ -28,7 +28,7 @@ public class NssAutofillService extends AutofillService {
         try {
             AutofillSupport.Page p = pageOf(request.getFillContexts());
             if (p == null || p.domain.equals("appassets.androidplatform.net")) { callback.onSuccess(null); return; }
-            callback.onSuccess(AutofillSupport.authResponse(this, p));
+            callback.onSuccess(p.passId == null ? AutofillSupport.nameOnly(p) : AutofillSupport.authResponse(this, p));
         } catch (Throwable t) {
             callback.onSuccess(null);                       // never break the browser's form because of us
         }
@@ -37,8 +37,8 @@ public class NssAutofillService extends AutofillService {
     @Override
     public void onSaveRequest(SaveRequest request, SaveCallback callback) {
         try {
-            AutofillSupport.Page p = pageOf(request.getFillContexts());
-            if (p == null || p.passText.length() == 0) { callback.onSuccess(); return; }
+            AutofillSupport.Page p = AutofillSupport.typed(request.getFillContexts(), getPackageName());
+            if (p == null || p.domain.equals("appassets.androidplatform.net")) { callback.onSuccess(); return; }
             PendingStore.put(p.domain, p.userText, p.passText);
             if (Build.VERSION.SDK_INT >= 28) callback.onSuccess(AutofillSupport.saveIntent(this, p));   // opens NSS right away
             else callback.onSuccess();                                                                   // NSS offers it the next time it is opened

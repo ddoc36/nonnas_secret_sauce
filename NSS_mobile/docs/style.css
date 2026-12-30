@@ -173,20 +173,6 @@ button:active:not(:disabled) { transform: scale(.97); }
 .err { color: var(--tomato-hi); font-size: 14px; font-weight: 600; }
 .err[hidden] { display: none; }
 
-/* --- fingerprint --- */
-.fp { display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; padding: 8px 18px 4px; background: none; color: var(--text); }
-.fp:hover { filter: none; }
-.fp-art { position: relative; width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 50% 40%, rgba(115, 188, 71, .22), rgba(78, 154, 60, .08) 70%); border: 2px solid rgba(115, 188, 71, .55); }
-.fp-art.big { width: 96px; height: 96px; }
-.fp-art::before, .fp-art::after { content: ""; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--basil); opacity: 0; animation: ring 2.4s ease-out infinite; }
-.fp-art::after { animation-delay: 1.2s; }
-.fp-svg { width: 66%; height: 66%; overflow: hidden; border-radius: 40% 40% 46% 46%; }
-.fp-svg .ridges path { fill: none; stroke: var(--basil); stroke-width: 2.4; stroke-linecap: round; }
-.fp-svg .scan { animation: scan 2.2s ease-in-out infinite; }
-.fp:active .fp-art { transform: scale(.94); }
-@keyframes ring { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(1.55); opacity: 0; } }
-@keyframes scan { 0% { transform: translateY(-10px); } 50% { transform: translateY(60px); } 100% { transform: translateY(-10px); } }
 .or { display: flex; align-items: center; gap: 10px; width: min(340px, 100%); color: var(--text2); font-size: 12px; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
@@ -354,10 +340,16 @@ button.small { flex: none; min-height: 44px; padding: 0 14px; background: none; 
   .paper { display: block; padding: 12mm; } .paper h1 { font-size: 18pt; } .paper pre { font: 13pt/2 ui-monospace, Consolas, monospace; }
 }
 
+/* --- a sheet that comes up from the bottom: fingerprint and face --- */
+dialog.low { width: min(460px, 100%); max-width: 100%; margin: auto auto 0; border-radius: 26px 26px 0 0; }
+dialog.low .sheet { padding-bottom: calc(14px + env(safe-area-inset-bottom)); }
+dialog.low .badge { background: var(--bg); }
+dialog.low .link { min-height: 44px; }
+
 /* --- people who asked their system for less motion get a calm, still version --- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; animation-delay: 0s !important; transition-duration: .001ms !important; }
-  .logo-stage .steam, .fp-art::before, .fp-art::after { display: none; }
+  .logo-stage .steam { display: none; }
 }
 
 /* --- the recipe card ("nonna" in the search box) --- */

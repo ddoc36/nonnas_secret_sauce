@@ -455,18 +455,6 @@ function stageFx(cls, ms) {
   return new Promise((r) => setTimeout(() => { s.classList.remove(cls); r(); }, reducedMotion() ? 0 : ms));
 }
 
-/** An original fingerprint drawing: nested loops that run down into ridges of different lengths, with a scanning light. */
-function fingerprintSvg() {
-  const cx = 32, cy = 25;
-  // [radius, left tail, right tail, dash pattern]
-  const R = [[2.5, 9, 4, ""], [6.5, 16, 10, ""], [10.5, 22, 17, "30 4"], [14.5, 27, 24, ""], [18.5, 30, 28, "40 5 60"],
-    [22.5, 22, 30, ""], [26.5, 10, 16, "26 6"]];
-  const ridges = R.map(([r, lt, rt, dash]) =>
-    `<path d="M${cx - r} ${cy + lt}V${cy}a${r} ${r} 0 0 1 ${2 * r} 0V${cy + rt}"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`).join("");
-  return `<svg class="fp-svg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="fpscan" x1="0" y1="0" x2="0" y2="1">`
-    + `<stop offset="0" stop-color="#C8EC96" stop-opacity="0"/><stop offset=".5" stop-color="#C8EC96" stop-opacity=".9"/><stop offset="1" stop-color="#C8EC96" stop-opacity="0"/>`
-    + `</linearGradient></defs><g class="ridges">${ridges}</g><rect class="scan" x="2" y="0" width="60" height="9" fill="url(#fpscan)"/></svg>`;
-}
 // ------------------------------------------------------------------ fingerprint (Android app, Android 9+)
 let bioWaiting = null;
 let pwMode = false;                          // the person chose "Use password" in Android's fingerprint window
@@ -531,7 +519,6 @@ async function bioSetup(kind = "strong") {
     return;
   }
   if (st === "none") return info(name, t(quick ? "quick_none" : quickStatus() === "off" ? "bio_none_try_quick" : "bio_none"));
-  if (quick && !(await confirmBox(name, t("quick_warning"), t("continue_btn")))) return;
   const other = bioMode();                                  // only one kind at a time: turning one on turns the other off
   const raw = await dialog((d, done) => {
     const pw = input(t("master_pw"), "password");
@@ -547,12 +534,15 @@ async function bioSetup(kind = "strong") {
       }
     });
     pw.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
-    const art = h("div", { class: "fp-art big" }); art.innerHTML = fingerprintSvg();
-    d.append(sheet(art, h("h2", {}, name), h("p", {}, t(quick ? "quick_enable_text" : "bio_enable_text")),
+    d.classList.add("low");
+    d.append(sheet(bigIcon(quick ? "glance" : "finger"), h("h2", {}, name), h("p", {}, t(quick ? "quick_enable_text" : "bio_enable_text")),
+      quick ? h("p", { class: "muted" }, t("quick_weak")) : null,
       other && other !== kind ? h("p", { class: "muted" }, t(quick ? "quick_replaces" : "bio_replaces")) : null, withEye(pw), err, go,
+      quick && bioStatus() === "off" ? btn(t("way_use_finger"), "link red", () => done("finger")) : null,
       btn(t("cancel"), "link", () => done(null))));
     setTimeout(() => pw.focus(), 50);
   });
+  if (raw === "finger") return bioSetup("strong");
   if (!raw) return;
   const r = await bioAsk(quick ? "bioEnableQuick" : "bioEnable", toB64(raw), t("bio_title"), t(quick ? "quick_sub_enable" : "bio_sub_enable"), t("cancel"));
   raw.fill(0);
@@ -1494,12 +1484,44 @@ function driveCard() {
   return card;
 }
 
+const autofillStatus = () => { try { return native()?.autofillStatus?.() ?? "unsupported"; } catch { return "unsupported"; } };
+const chromeStatus = () => { try { return native()?.chromeStatus?.() ?? ""; } catch { return ""; } };
+const openChrome = () => { tripOut(); try { native().openChromeSettings(); } catch { /* nothing to do */ } };
+let afAsked = false;                                         // the person has just gone to Android to choose NSS
+
+/** On: Android asks to choose NSS. Off: at once. Then Chrome, which has a switch of its own. */
+async function autofillSwitch() {
+  if (autofillStatus() !== "on") {
+    afAsked = true;
+    tripOut();
+    try { native().openAutofillSettings(); } catch { afAsked = false; }
+    return;
+  }
+  let now = "on";
+  try { now = native().autofillOff(); } catch { /* still on */ }
+  if (now === "on") {                                        // this phone does not let NSS do it
+    if (await confirmBox(t("st_af"), t("af_by_hand"), t("af_open"))) { tripOut(); try { native().openPhoneSettings(); } catch { /* nothing to do */ } }
+    return;
+  }
+  toast(t("af_off_toast"));
+  if (chromeStatus() === "on" && await confirmBox(t("chrome_off_title"), t("chrome_off_text"), t("chrome_go"))) openChrome();
+}
+
+/** Called by the Android app every time it comes back to the front. */
+window.nssResumed = async () => {
+  if (!vault || rerender !== settingsScreen) { afAsked = false; return; }
+  const asked = afAsked;
+  afAsked = false;
+  if (!document.querySelector("dialog[open]")) settingsScreen();
+  if (asked && autofillStatus() === "on" && chromeStatus() === "off" && await confirmBox(t("chrome_on_title"), t("chrome_on_text"), t("chrome_go"))) openChrome();
+};
+
 function settingsScreen() {
   if (!vault) return loginScreen();
   const first = rerender !== settingsScreen;
   rerender = settingsScreen;
   const later = (fn) => async () => { await fn(); if (vault && rerender === settingsScreen) settingsScreen(); };          // redrawn after a change
-  const bio = bioStatus(), quick = quickStatus(), af = (() => { try { return native()?.autofillStatus?.() ?? "unsupported"; } catch { return "unsupported"; } })();
+  const bio = bioStatus(), quick = quickStatus(), af = autofillStatus();
   const security = [
     settingRow("lock", t("lock_now"), t("lock_now_sub"), lock),
     ["on", "off", "none"].includes(bio)
@@ -1521,8 +1543,8 @@ function settingsScreen() {
   ];
   const sections = [
     [t("sec_security"), security],
-    af === "on" || af === "off" ? [t("sec_autofill"), [settingRow("autofill", t("st_af"), t(af === "on" ? "st_af_on" : "st_af_off"),
-      () => { tripOut(); try { native().openAutofillSettings(); } catch { /* nothing to do */ } })]] : null,
+    af === "on" || af === "off" ? [t("sec_autofill"), [settingRow("autofill", t("st_af"), t(af === "on" ? "st_af_on" : "st_af_off"), later(autofillSwitch), af === "on"),
+      chromeStatus() ? settingRow("search", t("st_chrome"), t(chromeStatus() === "on" ? (af === "on" ? "st_chrome_on" : "st_chrome_left") : "st_chrome_off"), openChrome) : null]] : null,
     [t("sec_look"), [
       settingRow("language", t("st_lang"), LANGS[getLang()], later(async () => {
         const v = await choose(t("st_lang"), Object.entries(LANGS), getLang());
