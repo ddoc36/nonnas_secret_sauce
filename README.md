@@ -2,21 +2,21 @@
   <img src="NSS_mobile/docs/icons/icon-512.png" alt="NSS logo: a tomato shaped like a shield, with a green keyhole" width="140">
 </p>
 <h1 align="center">NSS, Nonna's Secret Sauce</h1>
+<p align="center"><b>English</b> &middot; <a href="README.it.md">Italiano</a></p>
 <p align="center">
   <b>The password manager that remembers, so you don't have to.</b><br>
-  Free, encrypted, for Android, Windows, macOS and Linux. In English and Italian.
+  Free, encrypted, for Android, Windows and Linux. In English and Italian.
 </p>
 <p align="center">
   <b>Android: <a href="../../releases/latest/download/NSS.apk">download the APK</a></b>, or choose a version in <a href="../../releases">Releases</a>. The code is in <a href="NSS_mobile">NSS_mobile/</a><br>
-  <b>Windows, macOS, Linux:</b> <a href="#install">make the program from the code</a> in <a href="NSS_desktop">NSS_desktop/</a>
+  <b>Windows and Linux:</b> <a href="#install">make the program from the code</a> in <a href="NSS_desktop">NSS_desktop/</a>
 </p>
 <p align="center">
   <a href="#install">Install</a> &middot; <a href="#first-start">First start</a> &middot; <a href="#every-day">Every day</a> &middot; <a href="#how-it-protects-you">Security</a>
 </p>
 
-https://github.com/user-attachments/assets/85d37145-9a27-4d4d-b773-deb699d29460
-
-<p align="center"><sub>NSS in 70 seconds. If the video does not play here, <a href="media/NSS_spot.mp4">open the file</a>.</sub></p>
+<p align="center"><a href="media/NSS_spot_en.mp4"><img src="media/NSS_spot_en.jpg" alt="Watch the NSS video, 50 seconds" width="80%"></a></p>
+<p align="center"><sub>NSS in 50 seconds. Press the picture to open the video.</sub></p>
 
 In NSS every account has its own shape of pasta: tap it, and you are in. The ones you use most get a bigger place.
 
@@ -40,7 +40,6 @@ In NSS every account has its own shape of pasta: tap it, and you are in. The one
 | Android | Download **`NSS.apk`** from [Releases](../../releases/latest) |
 | Windows | Make the program from this code: [double-click one file](#windows) |
 | Linux | Make the program from this code: [run one script](#linux) |
-| macOS | [Start NSS with Python](#macos) |
 
 The code is all here: `NSS_mobile` is the phone app, `NSS_desktop` the computer app.
 
@@ -82,9 +81,9 @@ bash build.sh
 
 **On Windows and Linux** keep the whole `NSS` folder together: the program does not work alone. You can move the folder later, and once the program works you can delete the code. Your vault is [somewhere else](#technical-details), so it is not touched. If you use the browser extension, load it again from the new place.
 
-### macOS
+### Start it with Python
 
-Install Python 3.10 or newer, download and unzip NSS as above, then open a terminal in the `NSS_desktop` folder and run:
+Without making the program, from a terminal in the `NSS_desktop` folder. On Linux:
 
 ```bash
 python3 -m venv venv && . venv/bin/activate
@@ -92,7 +91,7 @@ pip install -r requirements.txt
 python main.py
 ```
 
-The next times, only `. venv/bin/activate` and `python main.py` are needed. This way works on Linux too.
+The next times, only `. venv/bin/activate` and `python main.py` are needed.
 
 ### Chrome, Edge and Brave on the computer
 
@@ -239,7 +238,7 @@ Install 2.1 over 2.0: the vault stays where it is. Three things changed:
 | --- | --- |
 | Android | inside the app's private storage |
 | Windows | `%APPDATA%\NSS\vault.json` |
-| macOS, Linux | `~/.nss/vault.json` |
+| Linux | `~/.nss/vault.json` |
 
 Phone and computer use the same file. On the desktop, `settings.json` next to it holds language and similar choices, never passwords. The `NSS_VAULT_FILE` environment variable moves the vault elsewhere.
 
@@ -257,12 +256,12 @@ Phone and computer use the same file. On the desktop, `settings.json` next to it
 | `NSS_desktop/main.py` | The desktop window |
 | `NSS_desktop/vault.py` | Encryption, login codes, recovery. No interface code |
 | `NSS_desktop/build.bat`, `build.sh`, `build_app.py` | They make the program for Windows and Linux |
-| `NSS_desktop/look.py`, `tiles_tk.py` | Colors, shapes of pasta and the tiles |
+| `NSS_desktop/look.py`, `tiles_tk.py`, `motion.py` | Colors, shapes of pasta and the tiles |
 | `NSS_desktop/gdrive.py`, `drive_sync.py`, `sync.py` | Google Drive: the network, when to sync, how two copies are put together |
 | `NSS_desktop/printer.py`, `news.py`, `support.py` | Printing the recovery codes, looking for a new version, the donation button |
 | `NSS_desktop/browser_extension/` | The extension for Chrome, Edge and Brave |
 | `NSS_desktop/browser_link.py`, `nss_host.py`, `sitematch.py` | The desktop side of the extension |
-| `media/` | The video |
+| `media/` | The videos, in English and Italian |
 
 </details>
 
@@ -311,7 +310,7 @@ cd NSS_mobile                                # Node 20 or newer
 node tests/security.mjs
 node tests/sync.mjs                          # putting two copies together
 
-cd NSS_desktop                               # on Linux without a screen, put "xvfb-run -a" first
+cd ../NSS_desktop                            # on Linux without a screen, put "xvfb-run -a" first
 python tests/test_vault.py                   # encryption, codes, files
 python tests/test_security.py                # tampered vaults, weak passwords
 python tests/test_browser.py                 # the extension's side of NSS
@@ -331,6 +330,6 @@ They use temporary data and never touch your vault.
 
 ## Questions, problems, ideas
 
-Open an [issue](../../issues). For a security problem, use **Security > Report a vulnerability** instead, so it stays private until it is fixed.
+Open an [issue](../../issues). For a security problem, use **Security > Report a vulnerability** instead, so it stays private until it is fixed. How NSS treats data is in the [privacy](PRIVACY.md) page.
 
 NSS is free to use and its code is open to read, under its own [license](LICENSE). The lettering is [Onest](https://github.com/simpals/onest) (SIL Open Font License). What changed in each version is in the [release notes](../../releases).
