@@ -18,7 +18,7 @@
 
 https://github.com/user-attachments/assets/3ab68e3a-bf37-4b62-b60e-494834dcb973
 
-<p align="center"><sub>NSS in 43 seconds. If the video does not play here, <a href="https://github.com/user-attachments/assets/3ab68e3a-bf37-4b62-b60e-494834dcb973">open it in a new page</a>.</sub></p>
+<p align="center"><sub>NSS in 43 seconds. If the video does not play here, <a href="../../raw/main/media/NSS_spot_en.mp4">download it</a>.</sub></p>
 
 In NSS every account has its own shape of pasta: tap it, and you are in. The ones you use most get a bigger place.
 

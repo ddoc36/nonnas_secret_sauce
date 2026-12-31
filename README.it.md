@@ -18,7 +18,7 @@
 
 https://github.com/user-attachments/assets/8430d6cd-8997-4234-8240-b105865124c6
 
-<p align="center"><sub>NSS in 44 secondi. Se il video non parte qui, <a href="https://github.com/user-attachments/assets/8430d6cd-8997-4234-8240-b105865124c6">aprilo in una pagina nuova</a>.</sub></p>
+<p align="center"><sub>NSS in 44 secondi. Se il video non parte qui, <a href="../../raw/main/media/NSS_spot_it.mp4">scaricalo</a>.</sub></p>
 
 In NSS ogni account ha il suo formato di pasta: lo tocchi e sei dentro. Quelli che usi di più hanno un posto più grande.
 
