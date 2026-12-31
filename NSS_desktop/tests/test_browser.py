@@ -42,7 +42,10 @@ assert link.handle(G) == {"ok": True, "user": "mario", "pass": "S3gret!"} and ev
 assert err(**{**G, "host": "bank.example.com"}) == err(**{**G, "ref": "0" * 32}) == err(**{**G, "ref": None}) == "not_found"
 assert err(**{**G, "host": "github.com.evil.net"}) == "not_found" and err(**{**G, "host": None}) == err(**{**G, "op": "all"}) == "bad_request"
 # saving what was typed in the browser
-S = dict(host="github.com", user="Mario ", token=tok)
+S = dict(host="github.com", user="mario", token=tok)
+for u in ("Mario", "mario2", "mario@x.it"): assert link.handle({**S, "op": "check", "user": u, "pass": "x"})["state"] == "new", u          # another account
+assert link.handle({**S, "op": "check", "user": "mario ", "pass": "x"})["state"] == "changed"
+assert [bl.clean_user(u) for u in (" Nina@Example.com ", "nina @example.com", " Mario Rossi ", "@Nick")] == ["nina@example.com"] * 2 + ["Mario Rossi", "@Nick"]
 assert link.handle({**S, "op": "check", "pass": "S3gret!"})["state"] == "same" and link.handle({**S, "op": "check", "pass": "x"})["state"] == "changed"
 assert link.handle({**S, "op": "check", "user": "", "pass": "S3gret!"})["state"] == "same"                                       # user name not seen, password known
 n = len(vault.entries); assert link.handle({**S, "op": "save", "pass": "new-pw"})["ok"] and len(vault.entries) == n and vault.entries[0]["pass"] == "new-pw"

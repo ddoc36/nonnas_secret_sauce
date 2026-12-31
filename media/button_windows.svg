@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="190" height="56" viewBox="0 0 190 56" role="img" aria-label="Windows">
+  <rect width="190" height="56" rx="14" fill="#C83722"/>
+  <path transform="translate(26 16)" fill="#fff" fill-rule="evenodd" d="M2 3h20a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-8v2h3v2H7v-2h3v-2H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm1 2v11h18V5z"/>
+  <text x="64" y="35.500" fill="#fff" font-family="Segoe UI, Roboto, Ubuntu, Helvetica, Arial, sans-serif" font-size="21" font-weight="700">Windows</text>
+</svg>

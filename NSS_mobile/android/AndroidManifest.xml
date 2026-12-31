@@ -39,8 +39,10 @@
         <!-- Opened only by Android's autofill (through a PendingIntent made by NSS): not exported. -->
         <activity
             android:name=".AutofillActivity"
+            android:theme="@style/AutofillTheme"
             android:exported="false"
             android:excludeFromRecents="true"
+            android:taskAffinity=""
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|uiMode|layoutDirection|locale" />
 

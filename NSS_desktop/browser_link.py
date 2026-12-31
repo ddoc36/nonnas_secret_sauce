@@ -9,8 +9,11 @@ import hmac
 import json
 import os
 import queue
+import re
 import secrets
 import shlex
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -30,6 +33,48 @@ CODE_SECONDS, CODE_TRIES, MAX_BROWSERS = 180, 5, 10
 # where each browser looks for the description of the host program
 LINUX = [".config/" + k for k in ("google-chrome", "chromium", "BraveSoftware/Brave-Browser", "microsoft-edge")]
 WINDOWS = [r"Software\Google\Chrome", r"Software\Chromium", r"Software\BraveSoftware\Brave-Browser", r"Software\Microsoft\Edge"]
+
+
+# name, page of the extensions, program on Windows, programs on Linux
+BROWSERS = [("Chrome", "chrome://extensions", "chrome.exe", ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser")),
+            ("Edge", "edge://extensions", "msedge.exe", ("microsoft-edge", "microsoft-edge-stable")),
+            ("Brave", "brave://extensions", "brave.exe", ("brave-browser", "brave"))]
+
+
+def _program(windows, linux):
+    """The command that opens a browser, or None if it is not on this computer."""
+    if os.name != "nt":
+        return next(([p] for p in map(shutil.which, linux) if p), None)
+    import winreg
+    for root in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        try:
+            path = winreg.QueryValue(root, rf"Software\Microsoft\Windows\CurrentVersion\App Paths\{windows}").strip('" ')
+        except OSError:
+            continue
+        if Path(path).is_file():
+            return [path]
+    return None
+
+
+def browsers_here():
+    """The browsers the extension is made for, as (name, page of the extensions, command or None): the ones found first."""
+    found = [(name, page, _program(*where)) for name, page, *where in BROWSERS]
+    return sorted(found, key=lambda b: b[2] is None)
+
+
+def open_browser(command) -> bool:
+    """Opens the browser. Not on its extensions page: browsers refuse to open that one for another program."""
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False) and os.name != "nt":                # the libraries inside the built NSS are not for the browser
+        old = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        env.pop("LD_LIBRARY_PATH", None)
+        if old:
+            env["LD_LIBRARY_PATH"] = old
+    try:
+        subprocess.Popen(command, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return True
+    except OSError:
+        return False
 
 
 # --- telling the browsers where the host program is ---------------------------
@@ -104,6 +149,12 @@ def unregister():
 
 
 # --- the link ------------------------------------------------------------------
+def clean_user(user: str) -> str:
+    """The name typed on a website, as NSS keeps it: no spaces around it, and an email has no spaces or capitals at all."""
+    mail = "".join(user.split()).lower()
+    return mail if re.fullmatch(r"[^@]+@[^@]+", mail) else user.strip()
+
+
 class BrowserLink:
     """Listens on a private pipe. Requests are answered on the window's thread (poll), where the vault lives."""
 
@@ -243,7 +294,8 @@ class BrowserLink:
             user, pw = msg.get("user"), msg.get("pass")
             if not isinstance(user, str) or not isinstance(pw, str) or not pw or len(user) > 300 or len(pw) > 1000:
                 return {"ok": False, "error": "bad_request"}
-            same_user = [e for e in found.values() if e["user"].strip().lower() == user.strip().lower()]
+            user = clean_user(user)
+            same_user = [e for e in found.values() if clean_user(e["user"]) == user]
             if any(e["pass"] == pw for e in same_user or (found.values() if not user else ())):
                 return {"ok": True, "state": "same"}
             if op == "save":

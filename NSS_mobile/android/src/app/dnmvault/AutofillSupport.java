@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.autofill.AutofillId;
 import android.view.autofill.AutofillValue;
 import android.service.autofill.Dataset;
+import android.service.autofill.FillRequest;
 import android.service.autofill.FillResponse;
 import android.service.autofill.SaveInfo;
 import android.widget.RemoteViews;
@@ -20,6 +21,7 @@ import android.widget.RemoteViews;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Everything that touches Android's autofill classes (Android 8+) lives here, so older phones never load them. */
 final class AutofillSupport {
@@ -158,32 +160,57 @@ final class AutofillSupport {
     }
 
     // ---------------------------------------------------------------- answering
-    private static RemoteViews row(Context c, String text) {
-        RemoteViews rv = new RemoteViews(c.getPackageName(), c.getResources().getIdentifier("af_item", "layout", c.getPackageName()));
-        rv.setTextViewText(c.getResources().getIdentifier("af_text", "id", c.getPackageName()), text);
+    private static int res(Context c, String type, String name) { return c.getResources().getIdentifier(name, type, c.getPackageName()); }
+
+    private static String title() { return "it".equals(Locale.getDefault().getLanguage()) ? "Compila con NSS" : "Fill with NSS"; }
+
+    /** The dark box under the field. */
+    private static RemoteViews row(Context c, String domain) {
+        RemoteViews rv = new RemoteViews(c.getPackageName(), res(c, "layout", "af_item"));
+        rv.setTextViewText(res(c, "id", "af_title"), title());
+        rv.setTextViewText(res(c, "id", "af_text"), domain);
+        rv.setImageViewResource(res(c, "id", "af_way"), res(c, "drawable", Biometric.mode(c).isEmpty() ? "af_lock" : "af_finger"));
         return rv;
     }
 
-    private static IntentSender intent(Context c, String mode, Page p) {
+    private static Intent window(Context c, String mode, Page p) {
         Intent i = new Intent(c, AutofillActivity.class);
         i.putExtra(EXTRA_MODE, mode);
         i.putExtra(EXTRA_DOMAIN, p.domain);
         i.putExtra(EXTRA_APP, appLabel(c, p.app));
         i.putExtra(EXTRA_PASS_ID, (Parcelable) p.passId);
         if (p.userId != null) i.putExtra(EXTRA_USER_ID, (Parcelable) p.userId);
-        int flags = PendingIntent.FLAG_CANCEL_CURRENT | (Build.VERSION.SDK_INT >= 31 ? FLAG_MUTABLE : 0);
-        return PendingIntent.getActivity(c, ++counter, i, flags).getIntentSender();
+        return i;
     }
 
-    /** "Tap to fill with NSS": no login is shown or sent until the person unlocks NSS and picks one. */
-    static FillResponse authResponse(Context c, Page p) {
-        AutofillId[] ids = p.userId == null ? new AutofillId[]{p.passId} : new AutofillId[]{p.userId, p.passId};
-        FillResponse.Builder b = new FillResponse.Builder();
-        boolean it = "it".equals(Locale.getDefault().getLanguage());
-        String label = (Biometric.enabled(c) ? "\uD83D\uDC46 " : "\uD83D\uDD10 ") + (it ? "Compila con NSS \u00B7 " : "Fill with NSS \u00B7 ") + p.domain;
-        b.setAuthentication(ids, intent(c, "fill", p), row(c, label));
-        b.setSaveInfo(saveInfo(p));
-        return b.build();
+    private static IntentSender intent(Context c, String mode, Page p) {
+        int flags = PendingIntent.FLAG_CANCEL_CURRENT | (Build.VERSION.SDK_INT >= 31 ? FLAG_MUTABLE : 0);
+        return PendingIntent.getActivity(c, ++counter, window(c, mode, p), flags).getIntentSender();
+    }
+
+    /**
+     * "Tap to fill with NSS": no login is shown or sent until the person unlocks NSS and picks one. It is one suggestion without values, locked:
+     * Android asks NSS for them after the tap, and fills them in at once. It stands above the keyboard where the keyboard has a place for it
+     * (Android 11+), otherwise under the field. No filter: it stays even if the field already has some text.
+     */
+    static FillResponse authResponse(Context c, Page p, FillRequest request) {
+        RemoteViews box = row(c, p.domain);
+        Dataset.Builder d = new Dataset.Builder(box);
+        if (Build.VERSION.SDK_INT < 30 || !inline(c, p, request, d, box)) {
+            if (p.userId != null) d.setValue(p.userId, null, (Pattern) null, box);
+            d.setValue(p.passId, null, (Pattern) null, box);
+        }
+        d.setAuthentication(intent(c, "fill", p));
+        return new FillResponse.Builder().addDataset(d.build()).setSaveInfo(saveInfo(p)).build();
+    }
+
+    private static boolean inline(Context c, Page p, FillRequest request, Dataset.Builder d, RemoteViews box) {
+        android.service.autofill.InlinePresentation chip;
+        try { chip = InlineSupport.chip(c, request, title(), p.domain); } catch (Throwable t) { return false; }
+        if (chip == null) return false;
+        if (p.userId != null) InlineSupport.field(d, p.userId, box, chip);
+        InlineSupport.field(d, p.passId, box, chip);
+        return true;
     }
 
     /** A page with only the name: nothing to fill in or to ask, but Android keeps the name for the page with the password. */
@@ -193,11 +220,9 @@ final class AutofillSupport {
                 .setFlags(SaveInfo.FLAG_DELAY_SAVE).build()).build();
     }
 
-    static SaveInfo saveInfo(Page p) { return saveInfo(p.passId, p.userId); }
-
-    private static SaveInfo saveInfo(AutofillId passId, AutofillId userId) {
-        SaveInfo.Builder sb = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[]{passId});
-        if (userId != null) sb.setOptionalIds(new AutofillId[]{userId});
+    private static SaveInfo saveInfo(Page p) {
+        SaveInfo.Builder sb = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[]{p.passId});
+        if (p.userId != null) sb.setOptionalIds(new AutofillId[]{p.userId});
         sb.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE);
         return sb.build();
     }
@@ -207,17 +232,20 @@ final class AutofillSupport {
         return intent(c, "save", p);
     }
 
-    /** The answer given back to the browser after the person picked a login in NSS. */
+    /** The same, opened by the service itself. In a task of its own (no affinity in the manifest), or NSS's main screen would come up behind it. */
+    static void openSave(Context c, Page p) {
+        c.startActivity(window(c, "save", p).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_MULTIPLE_TASK));
+    }
+
+    /** The answer given back to the browser after the person picked a login in NSS: Android fills it in without another tap. */
     static Intent resultFor(Context c, Intent request, String user, String pass) {
         AutofillId passId = request.getParcelableExtra(EXTRA_PASS_ID);
         AutofillId userId = request.getParcelableExtra(EXTRA_USER_ID);
         if (passId == null) return null;
-        Dataset.Builder d = new Dataset.Builder(row(c, "NSS"));
+        Dataset.Builder d = new Dataset.Builder(row(c, request.getStringExtra(EXTRA_DOMAIN)));
         if (userId != null && user != null && user.length() > 0) d.setValue(userId, AutofillValue.forText(user));
         d.setValue(passId, AutofillValue.forText(pass));
-        FillResponse r = new FillResponse.Builder().addDataset(d.build())
-                .setSaveInfo(saveInfo(passId, userId)).build();        // filled in, then corrected by hand: Android offers to save that too
-        return new Intent().putExtra(RESULT_KEY, (Parcelable) r);
+        return new Intent().putExtra(RESULT_KEY, (Parcelable) d.build());       // corrected by hand later: Android offers to save that too (authResponse)
     }
 
     /** The name of the browser shown to the person ("Chrome"), so they can see who is asking. */

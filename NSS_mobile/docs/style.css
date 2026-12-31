@@ -125,7 +125,9 @@ select.lang { position: absolute; top: 12px; right: 12px; width: 130px; height: 
 /* autofill: the list of accounts offered for a website */
 .fillrow { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 14px 8px 8px; text-align: left; background: var(--card); color: var(--text); border-radius: 18px; }
 .fillrow .art { width: 54px; height: 54px; border-radius: 15px; } .fillrow .who { min-width: 0; display: flex; flex-direction: column; }
-.fillrow b { font-size: 16px; } .fillrow span { font-size: 13px; color: var(--text2); }
+.fillrow .who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fillrow .who { flex: 1; } .fillrow .go { flex: none; padding: 9px 13px; border-radius: 13px; background: var(--border); color: var(--text); font-weight: 600; }
+.fillrow b { font-size: 16px; } .fillrow .who span { font-size: 13px; color: var(--text2); }
 
 /* =====================================================================================================
    A livelier NSS: same colors (tomato red, basil green, dark), more movement. Everything below is decoration:
@@ -154,7 +156,6 @@ select.lang { position: absolute; top: 12px; right: 12px; width: 130px; height: 
 .center.login { padding-top: 64px; }
 
 .login .brand { font-size: clamp(40px, 12vw, 58px); line-height: 1.1; margin-bottom: 2px; }
-.for-site { color: var(--basil); font-weight: 700; font-size: 15px; text-align: center; }
 
 /* --- entrance: the pieces of the screen arrive one after the other --- */
 .reveal > * { animation: rise .6s cubic-bezier(.2, .8, .2, 1) both; }
@@ -373,3 +374,15 @@ button.copied i { position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
 .egg-steps li { margin: 6px 0; }
 .egg-proverb { margin: 14px 0 0; font-style: italic; color: var(--text2); text-align: center; }
 @media (prefers-reduced-motion: reduce) { .egg-recipe { animation: none; } }
+
+/* --- filling in a website: a sheet over the browser --- */
+html.over, .over body { background: transparent; }
+.over .center.login, .over .cook { position: fixed; inset: auto 0 0; min-height: 0; max-height: 92dvh; overflow-y: auto; width: min(620px, 100%); margin: 0 auto;
+  padding: 20px 20px calc(14px + env(safe-area-inset-bottom)); justify-content: flex-start; background: var(--bar); border-radius: 28px 28px 0 0; animation: up .22s cubic-bezier(.2, .8, .3, 1); }
+.over .stack { width: 100%; } .over .fillrow { background: var(--input); }
+.over .fillrow .go { color: var(--text); font-size: 14px; }
+.over-head { display: flex; align-items: center; gap: 12px; width: 100%; margin-bottom: 14px; }
+.over-head img { width: 44px; height: 44px; border-radius: 12px; } .over-head div { min-width: 0; }
+.over-head h2 { font-size: 20px; line-height: 1.25; } .over-head p { font-size: 14px; color: var(--text2); overflow-wrap: anywhere; }
+.over-gate, .over-gate:hover { position: fixed; inset: 0; width: 100%; height: 100%; border-radius: 0; background: none; }
+@media (prefers-reduced-motion: reduce) { .over .center.login, .over .cook { animation: none; } }

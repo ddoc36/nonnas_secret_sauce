@@ -32,7 +32,7 @@ import settings
 import support
 import sync
 import vault as vt
-from browser_link import CODE_SECONDS, BrowserLink, register, unregister
+from browser_link import CODE_SECONDS, BrowserLink, browsers_here, open_browser, register, unregister
 from drive_sync import DriveSync
 from eggs_tk import Eggs
 from i18n import LANGUAGES, t
@@ -452,7 +452,7 @@ class App(ctk.CTk):
 
     def browser_setup(self):
         """The Settings window: turn the extension on or off, add it to a browser, connect and disconnect browsers."""
-        win = Window(self, t("br_title"), "500x640")
+        win = Window(self, t("br_title"), "500x680")
         ctk.CTkLabel(win, text=t("br_title"), font=TITLE, text_color=COLOR_TEXT).pack(anchor="w", padx=30, pady=(24, 6))
         ctk.CTkLabel(win, text=t("br_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=440, justify="left").pack(anchor="w", padx=30)
         switch = ctk.CTkSwitch(win, text=t("br_switch"), text_color=COLOR_TEXT, progress_color=OK, font=(UI, 14, "bold"))
@@ -461,21 +461,88 @@ class App(ctk.CTk):
         body.pack(fill="both", expand=True, padx=30, pady=(0, 20))
         state = {"job": None}
 
-        def step(title, text):
-            ctk.CTkLabel(body, text=title, text_color=COLOR_TEXT, font=(UI, 14, "bold")).pack(anchor="w", pady=(12, 0))
-            ctk.CTkLabel(body, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=440, justify="left").pack(anchor="w", pady=(2, 6))
+        def heading(title, text):
+            ctk.CTkLabel(body, text=title, text_color=COLOR_TEXT, font=(UI, 18, "bold"), wraplength=440, justify="left").pack(anchor="w", pady=(4, 0))
+            ctk.CTkLabel(body, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=440, justify="left").pack(anchor="w", pady=(2, 10))
 
-        def copy_btn(parent, label, text):
-            b = ctk.CTkButton(parent, text=label, height=34, fg_color=COLOR_CARD, hover_color=COLOR_BORDER, text_color=COLOR_TEXT)
-            b.configure(command=lambda: (self.to_clipboard(text, wipe=False), b.configure(text=t("copied"))))
-            b.pack(side="left", padx=(0, 8))
+        def step(n, title, text, copy=None):
+            r = ctk.CTkFrame(body, fg_color=COLOR_CARD, corner_radius=12)
+            r.pack(fill="x", pady=(0, 8))
+            ctk.CTkLabel(r, text=str(n), width=28, height=28, corner_radius=14, fg_color=COLOR_BORDER, text_color=COLOR_TEXT,
+                         font=(UI, 14, "bold")).pack(side="left", anchor="n", padx=(12, 0), pady=12)
+            if copy:
+                c = ctk.CTkButton(r, text=t("copy"), width=84, height=34, fg_color=COLOR_BORDER, hover_color=COLOR_BG, text_color=COLOR_TEXT)
+                c.configure(command=lambda: (self.to_clipboard(copy, wipe=False), c.configure(text=t("br_copied"))))
+                c.pack(side="right", padx=12)
+            x = ctk.CTkFrame(r, fg_color="transparent")
+            x.pack(side="left", fill="x", expand=True, padx=12, pady=10)
+            wide = 280 if copy else 370
+            ctk.CTkLabel(x, text=title, text_color=COLOR_TEXT, font=(UI, 14, "bold"), wraplength=wide, justify="left").pack(anchor="w")
+            ctk.CTkLabel(x, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=wide, justify="left").pack(anchor="w")
 
-        def draw(connected=None, adding=False):
+        def buttons(back, text=None, command=None):
+            r = ctk.CTkFrame(body, fg_color="transparent")
+            r.pack(fill="x", pady=(8, 0))
+            if text:
+                ctk.CTkButton(r, text=text, height=40, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
+                              command=command).pack(side="right")
+            ctk.CTkButton(r, text=t("br_back_btn"), width=90, height=40, fg_color=COLOR_CARD, hover_color=COLOR_BORDER, text_color=COLOR_TEXT,
+                          command=back).pack(side="right", padx=8)
+
+        def aside(on):
+            """While you work in the browser this window stays above it, in the corner away from the buttons to press."""
+            win.attributes("-topmost", on)
+            if on:
+                w, h = win.winfo_width(), win.winfo_height()
+                win.geometry(f"+{max(0, win.winfo_screenwidth() - w - 24)}+{max(0, win.winfo_screenheight() - h - 90)}")
+
+        def clear():
             if state["job"]:
                 win.after_cancel(state["job"])
                 state["job"] = None
             for w in body.winfo_children():
                 w.destroy()
+
+        def choose():
+            """1. which browser"""
+            clear()
+            aside(False)
+            self.link.cancel_code()
+            heading(t("br_which"), t("br_which_text"))
+            for name, page, command in browsers_here():
+                ctk.CTkButton(body, text=name if command is None else f'{name}   ·   {t("br_here")}', anchor="w", height=52, corner_radius=12, fg_color=COLOR_CARD,
+                              hover_color=COLOR_BORDER, text_color=COLOR_TEXT, font=(UI, 14, "bold"),
+                              command=lambda n=name, p=page, c=command: install(n, p, c)).pack(fill="x", pady=(0, 8))
+            if self.link.browsers():
+                buttons(draw)
+
+        def install(name, page, command, start=True):
+            """2. NSS opens the browser and says what to press there"""
+            clear()
+            if start:
+                self.to_clipboard(page, wipe=False)
+                if command:
+                    open_browser(command)
+                aside(True)
+            heading(t("br_add_to", b=name), t("br_add_text" if command else "br_add_text_closed", b=name))
+            step(1, t("br_s1"), t("br_s1_text", p=page), copy=page)
+            step(2, t("br_s2"), t("br_s2_text"))
+            step(3, t("br_s3"), t("br_s3_text"), copy=str(EXTENSION_DIR))
+            buttons(choose, t("br_next"), lambda: pair(name, page, command))
+
+        def pair(name, page, command):
+            """3. the code; when the browser sends it, _browser_event draws the last page"""
+            clear()
+            heading(t("br_pair", b=name), t("br_pair_text"))
+            code = self.link.new_code()
+            ctk.CTkLabel(body, text=f"{code[:3]} {code[3:]}", font=("Consolas", 40, "bold"), text_color=COLOR_TEXT).pack(anchor="w", pady=(4, 8))
+            ctk.CTkLabel(body, text=t("br_wait"), text_color=COLOR_TEXT_SECONDARY, wraplength=440, justify="left").pack(anchor="w")
+            buttons(lambda: install(name, page, command, start=False))
+            state["job"] = win.after(CODE_SECONDS * 1000, lambda: pair(name, page, command))        # a fresh code when this one expires
+
+        def draw(connected=None):
+            clear()
+            aside(False)
             on, known = self.link.listener is not None, self.link.browsers()
             switch.select() if on else switch.deselect()
             if not on:
@@ -483,26 +550,16 @@ class App(ctk.CTk):
             if connected:
                 ctk.CTkLabel(body, text=t("br_connected", b=connected), text_color=OK_TEXT, font=(UI, 14, "bold"), wraplength=440,
                              justify="left").pack(anchor="w", pady=4)
-            if known and not adding:
-                self.link.cancel_code()
-                for b in known:
-                    r = ctk.CTkFrame(body, fg_color=COLOR_CARD, corner_radius=8)
-                    r.pack(fill="x", pady=4)
-                    ctk.CTkLabel(r, text=b["name"], text_color=COLOR_TEXT, font=(UI, 14)).pack(side="left", padx=14, pady=10)
-                    ctk.CTkButton(r, text=t("br_disconnect"), width=100, height=30, fg_color="transparent", hover_color=COLOR_BORDER,
-                                  text_color=COLOR_PRIMARY_TEXT, command=lambda i=b["id"]: disconnect(i)).pack(side="right", padx=10)
-                ctk.CTkButton(body, text=t("br_connect"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, height=38,
-                              command=lambda: draw(adding=True)).pack(anchor="w", pady=10)
-                return
-            step(t("br_step1"), t("br_step1_text"))
-            r = ctk.CTkFrame(body, fg_color="transparent")
-            r.pack(anchor="w")
-            copy_btn(r, t("br_copy_page"), "chrome://extensions")
-            copy_btn(r, t("br_copy_folder"), str(EXTENSION_DIR))
-            step(t("br_step2"), t("br_step2_text"))
-            code = self.link.new_code()
-            ctk.CTkLabel(body, text=f"{code[:3]} {code[3:]}", font=("Consolas", 36, "bold"), text_color=COLOR_TEXT).pack(anchor="w", pady=4)
-            state["job"] = win.after(CODE_SECONDS * 1000, lambda: draw(adding=adding))        # a fresh code when this one expires
+            if not known:
+                return choose()
+            self.link.cancel_code()
+            for b in known:
+                r = ctk.CTkFrame(body, fg_color=COLOR_CARD, corner_radius=8)
+                r.pack(fill="x", pady=4)
+                ctk.CTkLabel(r, text=b["name"], text_color=COLOR_TEXT, font=(UI, 14)).pack(side="left", padx=14, pady=10)
+                ctk.CTkButton(r, text=t("br_disconnect"), width=100, height=30, fg_color="transparent", hover_color=COLOR_BORDER,
+                              text_color=COLOR_PRIMARY_TEXT, command=lambda i=b["id"]: disconnect(i)).pack(side="right", padx=10)
+            ctk.CTkButton(body, text=t("br_connect"), fg_color=COLOR_BORDER, text_color=COLOR_TEXT, height=38, command=choose).pack(anchor="w", pady=10)
 
         def disconnect(browser_id):
             try:

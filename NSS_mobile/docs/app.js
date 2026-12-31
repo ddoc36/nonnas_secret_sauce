@@ -4,7 +4,7 @@ import {
   parseBlob, passwordWeakness, provisioningUri, toB64, vaultKeyFor, verifyCode,
 } from "./vault.js";
 import { LANGS, getLang, initLang, setLang, t } from "./i18n.js";
-import { normHost, siteMatches, suggestName } from "./match.js";
+import { cleanUser, findLogin, normHost, siteMatches, suggestName } from "./match.js";
 import { COLORS, PASTA, PASTA_NAMES, countUse, fills, leastUsed, ranking, uses } from "./sync.js";
 import { pastaSvg, ruotaSvg } from "./pasta.js";
 import { DriveError, DriveSync } from "./drive.js";
@@ -625,13 +625,16 @@ function showCooking() {                     // overlay: the typed values undern
  */
 function bioGate() {
   rerender = bioGate;
-  const ctx = autofillCtx();
+  if (overlay()) {                                         // over the browser: only Android's fingerprint window, with the website behind it
+    mount(h("button", { type: "button", class: "over-gate", "aria-label": t("bio_title"), onclick: bioLogin }));
+    setTimeout(() => { if (rerender === bioGate && !document.hidden) bioLogin(); }, 60);
+    return;
+  }
   const st = logoStage();
   st.addEventListener("click", bioLogin);                 // a tap on the logo asks again
   mount(h("div", { class: "center login gate reveal" }, st,
-    h("div", { class: "brand" }, "NSS"), h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
-    ctx?.domain ? h("p", { class: "for-site" }, ctx.app ? `${normHost(ctx.domain)} · ${ctx.app}` : normHost(ctx.domain)) : null));
-  setTimeout(() => { if (rerender === bioGate && !document.hidden) bioLogin(); }, ctx ? 120 : rise ? 1300 : 350);   // after the sauce has drained
+    h("div", { class: "brand" }, "NSS"), h("div", { class: "subtitle" }, "Nonna's Secret Sauce")));
+  setTimeout(() => { if (rerender === bioGate && !document.hidden) bioLogin(); }, rise ? 1300 : 350);   // after the sauce has drained
 }
 document.addEventListener("visibilitychange", () => {     // back in the app: the fingerprint window comes back too
   if (!document.hidden && rerender === bioGate && !vault) setTimeout(() => { if (!document.hidden && rerender === bioGate) bioLogin(); }, 250);
@@ -646,11 +649,15 @@ function loginScreen() {
   const go = btn(t("login"), "primary big", () => login(false, pw, boxes.value, go));
   pw.addEventListener("keydown", (e) => { if (e.key === "Enter") go.click(); });
   const ctx = autofillCtx();
+  if (overlay()) {
+    mount(h("div", { class: "center login" }, overHead(t("bio_title"), t(ctx.mode === "save" ? "af_save_for" : "af_fill_for", { d: normHost(ctx.domain) })),
+      h("div", { class: "stack" }, withEye(pw), boxes.el, go, btn(t("help"), "link", () => helpWindow()), btn(t("cancel"), "link", leaveOverlay))));
+    return;
+  }
   mount(helpButton(() => helpWindow()), langSelect("lang"), h("div", { class: "center login reveal" },
     logoStage(),
     h("div", { class: "brand" }, "NSS"),
     h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
-    ctx?.domain ? h("p", { class: "for-site" }, t(ctx.mode === "save" ? "af_save_for" : "af_fill_for", { d: normHost(ctx.domain) })) : null,
     h("p", { class: "muted" }, t("login_hint")),
     h("div", { class: "stack" }, withEye(pw), boxes.el, go)));
 }
@@ -1436,9 +1443,14 @@ const autofillCtx = () => { try { const s = native()?.autofillContext?.(); retur
 async function afterLogin() {
   const ctx = autofillCtx();
   if (ctx?.mode === "fill" && ctx.domain) return fillScreen(normHost(ctx.domain));
-  mainScreen();
+  if (overlay()) { rerender = null; mount(); } else mainScreen();         // saving a login: the website stays there too
   await offerPendingSave(ctx?.mode === "save");
 }
+
+/** NSS was opened by a website: it is only a sheet at the bottom, and the website stays visible behind it (AutofillActivity is see-through). */
+const overlay = () => !!load() && !!autofillCtx()?.mode;
+const leaveOverlay = () => { try { native()?.finishAutofill?.(); } catch { /* nothing to do */ } };
+const overHead = (title, sub) => h("div", { class: "over-head" }, h("img", { src: "icons/icon-192.png", alt: "" }), h("div", {}, h("h2", {}, title), h("p", {}, sub)));
 
 /** A login the phone saw being typed on a website: one tap stores it (or updates the password of the same login). */
 async function offerPendingSave(closeAfter) {
@@ -1450,16 +1462,18 @@ async function offerPendingSave(closeAfter) {
       sync.syncNow();
       for (let i = 0; i < 40 && vault && (sync.now || sync.busy) && !["offline", "auth", "server", "other_vault"].includes(sync.status); i++) await pause(150);
     }
+    if (saved && closeAfter) await pause(1100);              // time to read "Login saved"
     if (closeAfter) try { native()?.finishAutofill?.(); } catch { /* nothing to do */ }
   };
   const domain = normHost(p?.domain);
   if (!p || !domain || !vault) return finish();
-  const at = vault.entries.findIndex((e) => siteMatches(e.url, domain) && e.user === p.user);
+  p.user = cleanUser(p.user);
+  const look = () => findLogin(vault?.entries ?? [], domain, p.user, p.pass), known = look();
   let saved = false;
-  if (at >= 0) {
-    if (vault.entries[at].pass !== p.pass && await confirmBox(t("save_offer_title"), t("update_offer_text", { u: p.user, d: domain }), t("update_yes"))) {
-      const e = vault?.entries.find((x) => siteMatches(x.url, domain) && x.user === p.user);
-      if (e) { e.pass = p.pass; saved = await persist(); }
+  if (known.state !== "new") {
+    if (known.state === "changed" && await confirmBox(t("update_offer_title"), t("update_offer_text", { u: known.entry.user || "-", d: domain }), t("update_yes"))) {
+      const { entry } = look();                              // looked up again: a sync may have changed the list meanwhile
+      if (entry) { entry.pass = p.pass; saved = await persist(); }
       if (saved) { refresh(); toast(t("toast_updated")); }
     }
     return finish(saved);
@@ -1477,11 +1491,10 @@ async function offerPendingSave(closeAfter) {
   await finish(saved);
 }
 
-/** Shown instead of the main screen when a website asked for a login: only the accounts of that site are listed. */
+/** A website asked for a login: a sheet over it lists only the accounts of that site. */
 function fillScreen(domain) {
   rerender = null;
   let showAll = false;
-  const leave = () => { try { native()?.finishAutofill?.(); } catch { /* nothing to do */ } };
   /** Hands the login to the website, and counts it. The app closes this window at once: so the count is saved before. */
   const give = async (e) => {
     const was = structuredClone(e.use ?? {});
@@ -1500,21 +1513,17 @@ function fillScreen(domain) {
     if (!vault) return;
     const list = ranked().map(([e]) => e).filter((e) => showAll || siteMatches(e.url, domain));
     const rows = list.map((e) => h("button", { type: "button", class: "fillrow", onclick: () => pick(e) },
-      tint(h("span", { class: "art" }, picture(e)), e), h("span", { class: "who" }, h("b", {}, e.site), h("span", {}, e.user))));
-    mount(h("div", { class: "center login reveal" },
-      logoStage(130),
-      h("h2", {}, t("fill_title")),
-      autofillCtx()?.app ? h("p", { class: "for-site" }, t("fill_from", { a: autofillCtx().app })) : null,
-      h("p", { class: "muted" }, list.length ? t("fill_for", { d: domain }) : t("fill_none", { d: domain })),
+      tint(h("span", { class: "art" }, picture(e)), e), h("span", { class: "who" }, h("b", {}, e.site), h("span", {}, e.user)), h("span", { class: "go" }, t("fill_go"))));
+    mount(h("div", { class: "center login" },
+      overHead(t("fill_title"), list.length ? t("fill_for", { d: domain }) : t("fill_none", { d: domain })),
       h("div", { class: "stack" }, ...rows,
         !list.length && !showAll ? btn(t("fill_all"), "", () => { showAll = true; draw(); }) : null,
         btn(t("fill_add"), "", async () => { await entryDialog(null, { site: suggestName(domain), url: domain }); draw(); }),
-        btn(t("cancel"), "link", leave))));
+        btn(t("cancel"), "link", leaveOverlay))));
   };
   const matches = vault.entries.filter((e) => siteMatches(e.url, domain));
   if (matches.length === 1) {                // only one login for this site: fill it right away
-    mount(h("div", { class: "center login" }, logoStage(140), h("h2", {}, t("fill_now", { d: domain })),
-      h("p", { class: "muted" }, matches[0].user)));
+    mount();
     give(matches[0]).then((ok) => { if (!ok) draw(); });
     return;
   }
@@ -1793,6 +1802,12 @@ if (!native() && !["localhost", "127.0.0.1", "[::1]"].includes(location.hostname
   throw new Error("not the Android app");
 }
 initLang();
+if (overlay()) {
+  document.documentElement.classList.add("over");
+  document.addEventListener("click", (e) => { if ([...document.querySelectorAll("#app input")].some((x) => x.value)) return;      // something is already typed: only Cancel or Back
+    if (e.target === document.documentElement || e.target === document.body || e.target.id === "app") leaveOverlay();   // a tap on the website
+  });
+}
 if (load()) loginScreen(); else setupScreen();
 for (const ev of ["pointerdown", "pointermove", "keydown", "touchstart", "scroll", "wheel"]) {
   addEventListener(ev, () => { lastActivity = Date.now(); }, { passive: true, capture: true });

@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
         getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF000000);
+        web.setBackgroundColor(pageColor());
         setContentView(web);
         web.setFilterTouchesWhenObscured(true);   // ignore taps while another app draws over NSS (tapjacking)
         try {                                  // do not offer to save the Master Password in a password service (Android 8+)
@@ -167,6 +167,7 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- autofill hooks (AutofillActivity overrides them)
     String autofillContextJson() { return ""; }
+    int pageColor() { return 0xFF000000; }
     boolean deliverFill(String user, String pass) { return false; }
     void finishAutofill() { }
 

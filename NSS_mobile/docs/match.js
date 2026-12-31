@@ -57,6 +57,25 @@ export function siteMatches(entryUrl, pageHost) {
   return b.endsWith("." + a) || a.endsWith("." + b);
 }
 
+/** The name typed on a website, as NSS keeps it: no spaces around it, and an email has no spaces or capitals at all. */
+export function cleanUser(user) {
+  const s = String(user ?? "").trim(), mail = s.replace(/\s+/g, "").toLowerCase();
+  return /^[^@]+@[^@]+$/.test(mail) ? mail : s;
+}
+
+/**
+ * Is the login typed on a website already in NSS? The same rules as browser_link.py: only the same name or email
+ * (after cleanUser) is the same account; the title of the account does not matter.
+ * Returns { state: "same" | "changed" | "new", entry }: entry is the one whose password changes, that very website first.
+ */
+export function findLogin(entries, host, user, pass) {
+  const here = entries.filter((e) => siteMatches(e.url, host));
+  const mine = here.filter((e) => cleanUser(e.user) === cleanUser(user));
+  if ((mine.length || user ? mine : here).some((e) => e.pass === pass)) return { state: "same", entry: null };
+  if (!mine.length) return { state: "new", entry: null };
+  return { state: "changed", entry: mine.find((e) => normHost(e.url) === normHost(host)) ?? mine[0] };
+}
+
 /** A friendly default name for a new account: "github.com" -> "Github". */
 export function suggestName(host) {
   const label = registrable(normHost(host) || "").split(".")[0] || "";

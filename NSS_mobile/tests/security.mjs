@@ -70,4 +70,15 @@ for (const strong of ["tomato lantern bicycle orbit", "Xk9#mQ2v!rTz7pLw", "v8Tq-
 for (let i = 0; i < 2000; i++) ok(!V.passwordWeakness(V.generatePassword()), "generated password refused");
 ok(V.MIN_PASSWORD === 10 && !V.passwordWeakness("q7Hk2LmP9x") && V.passwordWeakness("q7Hk2LmP9") === "short", "minimum is 10 characters");
 console.log("master password strength: OK");
+// a login saved from a website: the same name or email updates the account that is there, whatever its title
+const E = [{ site: "Work", user: "nina@example.com", pass: "old", url: "example.com" }, { site: "Other", user: "nina@example.com", pass: "z", url: "example.org" }, { site: "Shop", user: "nina@example.com", pass: "older", url: "shop.example.com" }];
+const F = (host, user, pass) => M.findLogin(E, host, user, pass);
+ok(F("example.com", "nina@example.com", "new").state === "changed" && F("example.com", "nina@example.com", "new").entry === E[0], "same email: update");
+ok(F("shop.example.com", "nina@example.com", "new").entry === E[2], "that very website first");
+ok(F("example.com", "nina@example.com", "old").state === "same" && F("example.com", "", "old").state === "same", "nothing to do");
+ok(F("example.com", "luca@example.com", "old").state === "new" && F("example.net", "nina@example.com", "old").state === "new", "another person or website: a new account");
+for (const u of ["Nina@Example.com", " nina@example.com ", "nina @example.com"]) ok(F("example.com", u, "new").entry === E[0] && M.cleanUser(u) === "nina@example.com", "the same email: " + u);
+for (const u of ["nina@example.co", "nina.b@example.com", "nina"]) ok(F("example.com", u, "new").state === "new", "another account: " + u);
+ok(M.cleanUser(" Mario Rossi ") === "Mario Rossi" && M.cleanUser("@Nick") === "@Nick" && M.cleanUser(null) === "", "a user name keeps its capitals");
+console.log("save or update a login: OK");
 console.log("SECURITY TESTS: ALL OK");

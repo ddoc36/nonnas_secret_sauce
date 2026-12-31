@@ -9,16 +9,16 @@
 # Optional environment variables:
 #   VERSION_NAME   shown to the user (default 1.0.0)       VERSION_CODE   whole number that must grow with every release (default 1)
 #   KEYSTORE       path of your signing key (.jks)          KEYSTORE_PASS  its password (key and keystore use the same one)
-#   COMPILE_JAR    android.jar of SDK platform 28+ (needed to compile the autofill service)
+#   COMPILE_JAR    android.jar of SDK platform 30+ (needed for the autofill service)
 #   KEY_ALIAS      alias inside the keystore (default dnmvault)
 # Without KEYSTORE a throw-away key is created: fine to try the app, but each build is then signed with a DIFFERENT key
 # and Android will refuse to update over an older install (you would have to uninstall first, which erases the vault).
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ANDROID_JAR="${ANDROID_JAR:-/usr/share/java/com.android.android-23.jar}"     # for aapt (resources)
+ANDROID_JAR="${ANDROID_JAR:-${COMPILE_JAR:-/usr/share/java/com.android.android-23.jar}}"     # for aapt (resources): platform 30 or newer, for the suggestion above the keyboard
 # For javac: needs the autofill classes (Android 8+), which the old Debian android-23.jar lacks. Use the android.jar of any
-# platform 28-34 from the Android SDK (sdkmanager "platforms;android-30" -> $ANDROID_HOME/platforms/android-30/android.jar).
+# platform 30-34 from the Android SDK (sdkmanager "platforms;android-30" -> $ANDROID_HOME/platforms/android-30/android.jar).
 # It is only used to compile; nothing from it is shipped in the APK.
 COMPILE_JAR="${COMPILE_JAR:-$ANDROID_JAR}"
 DX_JAR="${DX_JAR:-/usr/share/java/com.android.dx.jar}"
@@ -42,7 +42,7 @@ aapt package -f -M AndroidManifest.xml -S res -A "$OUT/assets" -I "$ANDROID_JAR"
 
 echo "2/5 compiling Java"
 javac -nowarn -source 8 -target 8 -bootclasspath "$COMPILE_JAR" -d "$OUT/classes" $(find src -name '*.java') 2>&1 | grep -v "^Note:\|warning: \[options\]\|^1 warning\|^[0-9]* warnings" || true
-[ -f "$OUT/classes/app/dnmvault/NssAutofillService.class" ] || { echo "Compilation failed (autofill needs COMPILE_JAR from an Android SDK platform 28 or newer)"; exit 1; }
+[ -f "$OUT/classes/app/dnmvault/NssAutofillService.class" ] || { echo "Compilation failed (autofill needs COMPILE_JAR from an Android SDK platform 30 or newer)"; exit 1; }
 
 echo "3/5 converting to Android bytecode"
 java -cp "$DX_JAR" com.android.dx.command.Main --dex --min-sdk-version=24 --output="$OUT/classes.dex" "$OUT/classes"

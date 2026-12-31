@@ -8,8 +8,9 @@
   Gratuito, cifrato, per Android, Windows e Linux. In inglese e in italiano.
 </p>
 <p align="center">
-  <b>Android: <a href="../../releases/latest/download/NSS.apk">scarica l'APK</a></b>, oppure scegli una versione tra le <a href="../../releases">Release</a>. Il codice è in <a href="NSS_mobile">NSS_mobile/</a><br>
-  <b>Windows e Linux:</b> <a href="#installazione">crea il programma dal codice</a> in <a href="NSS_desktop">NSS_desktop/</a>
+  <a href="../../releases/latest/download/NSS.apk"><img src="media/button_android.svg" alt="Scarica NSS per Android" height="56"></a>&nbsp;
+  <a href="#windows"><img src="media/button_windows.svg" alt="Windows" height="56"></a>&nbsp;
+  <a href="#linux"><img src="media/button_linux.svg" alt="Linux" height="56"></a>
 </p>
 <p align="center">
   <a href="#installazione">Installazione</a> &middot; <a href="#primo-avvio">Primo avvio</a> &middot; <a href="#ogni-giorno">Ogni giorno</a> &middot; <a href="#come-ti-protegge">Sicurezza</a>
@@ -35,71 +36,55 @@ In NSS ogni account ha il suo formato di pasta: lo tocchi e sei dentro. Quelli c
 
 ## Installazione
 
-| Hai | Fai così |
-| --- | --- |
-| Android | Scarica **`NSS.apk`** dalle [Release](../../releases/latest) |
-| Windows | Crea il programma da questo codice: [doppio clic su un file](#windows) |
-| Linux | Crea il programma da questo codice: [avvia uno script](#linux) |
-
-Il codice è tutto qui: `NSS_mobile` è l'app per il telefono, `NSS_desktop` quella per il computer.
-
 ### Android
 
 Android 7 o più recente. Per compilare gli accessi serve Android 9.
 
-1. Sul telefono apri le **[Release](../../releases/latest)** e scarica **`NSS.apk`**.
+1. Sul telefono **[scarica NSS.apk](../../releases/latest/download/NSS.apk)**.
 2. Apri il file e consenti l'installazione quando Android lo chiede.
 3. Apri **NSS** e segui il [primo avvio](#primo-avvio).
 
-**Per far compilare e salvare gli accessi a NSS:** in NSS attiva **Impostazioni > Servizio di compilazione** e scegli NSS. Se usi Chrome, NSS ti porta poi all'impostazione di Chrome: scegli la compilazione con un altro servizio e riavvia Chrome. Quando entri in un sito con un accesso che NSS non conosce, Android ti chiede se vuoi salvarlo. Lo stesso interruttore spegne NSS.
+**Per far compilare e salvare gli accessi a NSS:**
+
+1. In NSS apri **Impostazioni** e attiva **Servizio di compilazione**. Si apre Android: scegli **NSS**.
+2. Torna in NSS. Se usi Chrome, premi **Apri impostazioni di Chrome**, scegli **Usa un altro servizio di compilazione automatica** e riavvia Chrome.
+
+È tutto: tocca una casella di accesso e NSS ti suggerisce l'account, senza uscire dal browser. Per non avere due app che ti chiedono di salvare lo stesso accesso, [spegni il salva password del browser](#browser-telefono).
 
 ### Windows
 
-1. Installa [Python 3.10 o più recente](https://www.python.org/downloads/) e durante l'installazione spunta **Add python.exe to PATH**.
-2. In cima a questa pagina premi **Code > Download ZIP**, poi estrai il file.
-3. Apri la cartella `NSS_desktop` e fai doppio clic su **`build.bat`**. Serve internet e ci vuole qualche minuto.
-4. Ti chiede **dove salvare il programma**. Scrivi una cartella, per esempio `C:\Programmi NSS`, oppure premi Invio per usare `NSS_desktop\dist`. Può essere ovunque, anche fuori dalla cartella che hai scaricato.
-5. Apri **`NSS.exe`** nella cartella `NSS` che ha creato lì.
+1. Installa **[Python](https://www.python.org/downloads/)**. Nella sua prima finestra spunta **Add python.exe to PATH**.
+2. **[Scarica NSS](../../archive/refs/heads/main.zip)** ed estrai il file.
+3. Apri la cartella `NSS_desktop` e fai doppio clic su **`build.bat`**. Quando chiede dove salvare il programma, premi **Invio**. Ci vuole qualche minuto e serve internet.
+4. Apri `dist`, poi `NSS`, e fai doppio clic su **`NSS.exe`**.
 
 ### Linux
 
-1. Installa quello che serve a NSS. Su Ubuntu e Debian:
+1. Su Ubuntu e Debian apri un terminale e avvia:
 
 ```bash
 sudo apt install python3-tk python3-venv python3-dev binutils
 ```
 
-2. In cima a questa pagina premi **Code > Download ZIP** ed estrai il file.
-3. Apri un terminale nella cartella `NSS_desktop` e avvia:
+2. **[Scarica NSS](../../archive/refs/heads/main.zip)** ed estrai il file.
+3. Apri un terminale nella cartella `NSS_desktop` e avvia la riga qui sotto. Quando chiede dove salvare il programma, premi **Invio**.
 
 ```bash
 bash build.sh
 ```
 
-4. Ti chiede **dove salvare il programma**. Scrivi una cartella, per esempio `~/app`, oppure premi Invio per usare `NSS_desktop/dist`.
-5. Apri **`NSS`** nella cartella `NSS` che ha creato lì.
+4. Apri `dist`, poi `NSS`, e avvia **`NSS`**.
 
-**Su Windows e Linux** tieni insieme tutta la cartella `NSS`: il programma da solo non funziona. Puoi spostarla quando vuoi, e quando il programma funziona puoi eliminare il codice. Il tuo vault è [da un'altra parte](#dettagli-tecnici), quindi non viene toccato. Se usi l'estensione del browser, caricala di nuovo dal posto nuovo.
-
-### Avviarlo con Python
-
-Senza creare il programma, da un terminale nella cartella `NSS_desktop`. Su Linux:
-
-```bash
-python3 -m venv venv && . venv/bin/activate
-pip install -r requirements.txt
-python main.py
-```
-
-Le volte successive bastano `. venv/bin/activate` e `python main.py`.
+Vuoi il programma in un'altra cartella, o una versione più vecchia? Vedi [Altro sull'installazione](#altro-installazione).
 
 ### Chrome, Edge e Brave sul computer
 
-Nell'app per il computer apri **Impostazioni > Estensione del browser** e attivala. NSS ti guida:
+In NSS apri **Impostazioni > Estensione del browser** e attivala. Una guida resta sullo schermo mentre lavori:
 
-1. Nel browser apri `chrome://extensions` (`edge://extensions`, `brave://extensions`) e attiva la **Modalità sviluppatore**.
-2. Premi **Carica estensione non pacchettizzata** e scegli la cartella `browser_extension`. **Copia percorso della cartella**, in NSS, ti dà quella giusta.
-3. Premi il tasto di NSS nel browser e scrivi il codice di 6 cifre che NSS mostra. Si fa una volta sola.
+1. **Scegli il browser.** NSS lo apre e copia l'indirizzo che serve.
+2. **Incolla l'indirizzo** nella barra in alto, premi Invio e attiva la **Modalità sviluppatore**.
+3. Premi **Carica estensione non pacchettizzata** e scegli la cartella: **Copia**, in NSS, ti dà il percorso.
+4. Premi il pulsante di NSS nel browser e **scrivi il codice di 6 cifre** che NSS mostra. Si fa una volta sola.
 
 <p align="center"><img src="NSS_desktop/screenshots/browser.png" alt="NSS suggerisce due account sotto la casella di accesso di un sito" width="56%"></p>
 
@@ -232,6 +217,53 @@ Installa la 2.1 sopra la 2.0: il vault resta dov'è. Sono cambiate tre cose:
 ## Dettagli tecnici
 
 <details>
+<summary><b id="altro-installazione">Altro sull'installazione su Windows e Linux</b></summary>
+
+**Un'altra cartella.** Quando `build.bat` o `build.sh` chiede dove salvare il programma, scrivi il percorso intero, per esempio `C:\Programmi NSS` oppure `~/app`. Se premi Invio usa `NSS_desktop/dist`.
+
+**Su Windows e Linux** tieni insieme tutta la cartella `NSS`: il programma da solo non funziona. Puoi spostarla quando vuoi, e quando il programma funziona puoi eliminare il codice. Il tuo vault è [da un'altra parte](#dettagli-tecnici), quindi non viene toccato. Se usi l'estensione del browser, caricala di nuovo dal posto nuovo.
+
+**Python** deve essere 3.10 o più recente.
+
+**Un'altra versione.** Nelle [Release](../../releases) apri quella che vuoi: `NSS.apk` è per Android, **Source code (zip)** è per Windows e Linux.
+
+**Avviarlo con Python.** Senza creare il programma, da un terminale nella cartella `NSS_desktop`. Su Linux:
+
+```bash
+python3 -m venv venv && . venv/bin/activate
+pip install -r requirements.txt
+python main.py
+```
+
+Le volte successive bastano `. venv/bin/activate` e `python main.py`.
+
+</details>
+
+<details>
+<summary><b id="browser-telefono">Preparare il browser del telefono</b></summary>
+
+**Se usi la compilazione automatica, spegni anche il salva password del browser.** Altrimenti il browser e NSS propongono tutti e due di compilare e di salvare, uno sopra l'altro. Quello che hai già salvato nel browser non viene cancellato: aggiungilo a NSS prima di farne a meno.
+
+**Chrome** (135 o più recente), dopo aver scelto NSS come spiegato sopra:
+
+1. In Chrome tocca **⋮ > Impostazioni > Compilazione automatica e password > Gestore delle password di Google**, poi l'ingranaggio in basso a destra, e disattiva **Chiedi di salvare le password**.
+2. Torna in **Impostazioni > Compilazione automatica e password > Impostazioni di compilazione automatica** e scegli **Usa un altro servizio di compilazione automatica**. NSS può portarti a questa impostazione.
+3. Tocca **Riavvia Chrome**.
+
+Da quel momento Chrome non compila più nemmeno indirizzi e carte di Google. Per tornare indietro scegli **Usa Compilazione automatica Google**.
+
+**Altri browser** (i nomi possono cambiare con la versione e con la lingua):
+
+| Browser | Cosa fare |
+|---|---|
+| Firefox | Nelle impostazioni delle password scegli di non salvarle mai, poi spegni la compilazione automatica in Firefox |
+| Samsung Internet | Nelle impostazioni di nomi utente e password spegni il salvataggio dei dati di accesso e l'accesso automatico |
+| Brave | Nei servizi di compilazione automatica scegli di usare un altro servizio e riavvia Brave, poi spegni il salvataggio nelle impostazioni delle password |
+| Edge e altri | Nelle impostazioni delle password spegni la richiesta di salvarle. Se c'è l'opzione per usare un altro servizio di compilazione automatica, sceglila |
+
+</details>
+
+<details>
 <summary><b>Dove sono i dati</b></summary>
 
 | | |
@@ -261,7 +293,7 @@ Telefono e computer usano lo stesso file. Sul computer, `settings.json` accanto 
 | `NSS_desktop/printer.py`, `news.py`, `support.py` | Stampa dei codici di recupero, ricerca di nuove versioni, tasto per le donazioni |
 | `NSS_desktop/browser_extension/` | L'estensione per Chrome, Edge e Brave |
 | `NSS_desktop/browser_link.py`, `nss_host.py`, `sitematch.py` | Il lato computer dell'estensione |
-| `media/` | I video, in inglese e in italiano |
+| `media/` | I video, in inglese e in italiano, e i pulsanti di questa pagina |
 
 </details>
 
@@ -314,6 +346,7 @@ cd ../NSS_desktop                            # su Linux senza schermo, metti pri
 python tests/test_vault.py                   # cifratura, codici, file
 python tests/test_security.py                # vault manomessi, password deboli
 python tests/test_browser.py                 # il lato NSS dell'estensione
+python tests/test_browser_setup.py           # la guida che aggiunge l'estensione
 python tests/test_first_run.py               # primo avvio, sul primo dispositivo e sugli altri
 python tests/test_v11.py                     # recupero, ripristino
 python tests/test_v12.py                     # formato 4 del vault, conversione dei vault vecchi

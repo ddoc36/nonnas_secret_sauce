@@ -6,4 +6,14 @@
         <item name="android:navigationBarColor">@color/bg</item>
         <item name="android:colorPrimary">@color/primary</item>
     </style>
+    <!-- Filling in a website: only a sheet over the browser, never a full screen -->
+    <style name="AutofillTheme" parent="@style/AppTheme">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/card</item>
+    </style>
 </resources>

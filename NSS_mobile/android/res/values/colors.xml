@@ -3,4 +3,8 @@
     <color name="bg">#000000</color>
     <color name="primary">#D13B27</color>
     <color name="icon_bg">#141414</color>
+    <color name="card">#161616</color>
+    <color name="text">#F4F4F2</color>
+    <color name="text2">#C4C4C0</color>
+    <color name="accent">#FF8D78</color>
 </resources>

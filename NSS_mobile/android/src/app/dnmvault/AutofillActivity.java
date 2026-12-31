@@ -4,7 +4,8 @@ import android.content.Intent;
 import android.os.Build;
 
 /**
- * The same NSS screen, opened by Android's autofill for one job ("fill" or "save"). It is not exported: only the system,
+ * The same NSS page, opened by Android's autofill for one job ("fill" or "save"), see-through: the website stays visible behind the
+ * fingerprint window and the list of logins (theme AutofillTheme, class "over" of the page). It is not exported: only the system,
  * through a PendingIntent that NSS itself created, can start it, so no other app can set its mode or website.
  */
 public class AutofillActivity extends MainActivity {
@@ -16,6 +17,9 @@ public class AutofillActivity extends MainActivity {
         String app = getIntent().getStringExtra(AutofillSupport.EXTRA_APP);
         return "{\"mode\":" + quote(mode) + ",\"domain\":" + quote(domain) + ",\"app\":" + quote(app == null ? "" : app) + "}";
     }
+
+    @Override
+    int pageColor() { return 0; }
 
     @Override
     boolean deliverFill(String user, String pass) {
