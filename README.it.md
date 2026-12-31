@@ -16,8 +16,9 @@
   <a href="#installazione">Installazione</a> &middot; <a href="#primo-avvio">Primo avvio</a> &middot; <a href="#ogni-giorno">Ogni giorno</a> &middot; <a href="#come-ti-protegge">Sicurezza</a>
 </p>
 
-<p align="center"><a href="media/NSS_spot_it.mp4"><img src="media/NSS_spot_it.jpg" alt="Guarda lo spot di NSS, 45 secondi" width="80%"></a></p>
-<p align="center"><sub>NSS in 45 secondi. Premi l'immagine per aprire il video.</sub></p>
+https://github.com/user-attachments/assets/8430d6cd-8997-4234-8240-b105865124c6
+
+<p align="center"><sub>NSS in 44 secondi. Se il video non parte qui, <a href="https://github.com/user-attachments/assets/8430d6cd-8997-4234-8240-b105865124c6">aprilo in una pagina nuova</a>.</sub></p>
 
 In NSS ogni account ha il suo formato di pasta: lo tocchi e sei dentro. Quelli che usi di più hanno un posto più grande.
 

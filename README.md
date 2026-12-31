@@ -16,8 +16,9 @@
   <a href="#install">Install</a> &middot; <a href="#first-start">First start</a> &middot; <a href="#every-day">Every day</a> &middot; <a href="#how-it-protects-you">Security</a>
 </p>
 
-<p align="center"><a href="media/NSS_spot_en.mp4"><img src="media/NSS_spot_en.jpg" alt="Watch the NSS video, 43 seconds" width="80%"></a></p>
-<p align="center"><sub>NSS in 43 seconds. Press the picture to open the video.</sub></p>
+https://github.com/user-attachments/assets/3ab68e3a-bf37-4b62-b60e-494834dcb973
+
+<p align="center"><sub>NSS in 43 seconds. If the video does not play here, <a href="https://github.com/user-attachments/assets/3ab68e3a-bf37-4b62-b60e-494834dcb973">open it in a new page</a>.</sub></p>
 
 In NSS every account has its own shape of pasta: tap it, and you are in. The ones you use most get a bigger place.
 
