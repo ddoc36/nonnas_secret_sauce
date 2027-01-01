@@ -84,7 +84,7 @@ assert look.picture({"logo": b64}, 100).getpixel((50, 50))[:3] == (0, 0, 255)   
 near = lambda im, c: sum(1 for x, n in ((p, n) for n, p in im.getcolors(99999)) if x[3] > 200 and max(abs(a - b) for a, b in zip(x, look.rgb(c))) < 40)
 for c in sync.COLORS:
     assert near(look.pasta_image("rigatoni", c, 96), c) > 5, c                                      # the pasta has the color of the account
-assert len(sync.PASTA) == 16 and "ruota" not in sync.PASTA and look.pasta_image("ruota", "#FF0000", 40).tobytes() == look.pasta_image("penne", "#FF0000", 40).tobytes()
+assert len(sync.PASTA) == 14 and len(sync.ALL_PASTA) == 17 and "ruota" not in sync.PASTA and look.pasta_image("ruota", "#FF0000", 40).tobytes() == look.pasta_image("penne", "#FF0000", 40).tobytes()
 def labels(w): return [x.cget("text") for x in walk(w) if isinstance(x, ctk.CTkLabel)]
 assert app.count.cget("text") == "2 accounts"
 app.search.insert(0, "NET"); app.refresh(); pump(app)
@@ -238,7 +238,6 @@ import re
 used = set(re.findall(r'\bt\(\s*"([a-z0-9_]+)"', open(str(ROOT / "main.py")).read()))
 for f in ("eggs_tk.py", "tiles_tk.py"): used |= set(re.findall(r'\bt\(\s*"([a-z0-9_]+)"', open(ROOT / f).read()))
 used = {k for k in used if not k.endswith("_")}      # prefixes such as "theme_" are completed in code
-used |= {f"tip_{i}" for i in range(1, main.TIP_COUNT + 1)}
 used |= {"al_" + k for k in main.AUTOLOCK} | {"err_incompatible", "err_unreadable"}
 assert used <= set(i18n.STRINGS["en"]), used - set(i18n.STRINGS["en"])
 for lang in ("en", "it"):                                     # every placeholder formats in both languages
@@ -261,7 +260,7 @@ labs = [w.cget("text") for w in walk(app._menu) if isinstance(w, ctk.CTkLabel)]
 assert "Settings" in labs and all(x in labs for x in ("Security", "Appearance", "Your data"))     # Android-style sections
 assert "After 15 minutes" in labs                                               # current values
 rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
-assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Bigger when used more", "Your data", "Reset"} and "Export vault" not in rows and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
+assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Account tiles", "Personalization", "Your data", "Reset"} and "Export vault" not in rows and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
 assert all(main.settings_icon(n) is not None for n in ("autolock", "authenticator", "language", "grow", "export", "cloud", "settings", "import"))
 app._no_wait = True
 rows["Auto-lock"].command(); pump(app)

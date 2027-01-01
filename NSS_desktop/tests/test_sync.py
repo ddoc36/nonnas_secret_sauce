@@ -8,6 +8,14 @@ import drive_sync, gdrive, sync, vault as vt
 
 # 1. the cases shared with the phone app
 C = json.loads((HERE / "sync_cases.json").read_text("utf-8"))
+# the two formats that have to be found survive a device with NSS 2.1.0, unless another one is chosen there
+for _p, _old in sync.STAND_IN.items():
+    _e = {"id": "id000001", "mod": 1, "site": "A", "user": "", "pass": "", "pasta": _p, "color": 0}
+    _f = sync.pack(_e)
+    assert _f["pasta"] == _old and _f["found"] == _p and _e["pasta"] == _p, _f
+    _back = dict(_f); sync.clean(_back); assert _back == _e, _back
+    _changed = {**_f, "pasta": "penne"}; sync.clean(_changed); assert _changed["pasta"] == "penne" and "found" not in _changed
+    assert sync.pack(_changed) == _changed
 for c in C["merges"]:
     m, t = copy.deepcopy(c["mine"]), copy.deepcopy(c["theirs"])
     a, b = sync.merge(m, t), sync.merge(t, m); key = lambda e: e["id"]

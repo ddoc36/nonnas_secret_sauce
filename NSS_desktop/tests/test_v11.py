@@ -4,11 +4,13 @@ import json, os, sys, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 tmp = Path(tempfile.mkdtemp()); os.environ["NSS_VAULT_FILE"] = str(tmp / "vault.json"); os.environ["NSS_LANG"] = "en"
+os.environ["NSS_BRIDGE_DIR"] = str(tmp / "browser")          # never the real link with the browser
 sys.path.insert(0, str(ROOT))
 import customtkinter as ctk, pyotp
 import main, settings, vault as vt, eggs_tk
 
 main.COOK_MIN_SECONDS = 0.2
+main.register = main.unregister = lambda: None                    # nothing is registered on this computer
 msgs, answers = [], []
 for name in ("showinfo", "showwarning", "showerror"):
     setattr(main.messagebox, name, lambda t, m="", _n=name, **k: msgs.append((_n, t, m)))
