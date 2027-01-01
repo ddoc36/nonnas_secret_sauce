@@ -70,7 +70,7 @@ ok(vt.Vault.open_with_code(vt.vault_path(), new[4]) is not None, "new codes work
 # ---------- 3. a new account
 bk = tmp / "exported.json"; main.filedialog.asksaveasfilename = lambda **k: str(bk)
 app.entry_dialog(); pump(app); dlg = tops(app)[-1]
-next(x for x in walk(dlg) if isinstance(x, ctk.CTkEntry) and x.cget("placeholder_text") == "Site Name").insert(0, "Bank")
+next(x for x in walk(dlg) if isinstance(x, ctk.CTkEntry) and getattr(x, "label", None) == "Website name").insert(0, "Bank")
 btn(dlg, "SAVE").invoke(); pump(app); app.export_vault()
 ok(vt.Vault.open(bk, "third-password-789").entries[0]["site"] == "Bank", "the exported file holds the new account")
 

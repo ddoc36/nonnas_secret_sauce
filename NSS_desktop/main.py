@@ -16,7 +16,7 @@ import threading
 import time
 import webbrowser
 from pathlib import Path
-from tkinter import TclError, filedialog, messagebox
+from tkinter import Label, TclError, Toplevel, filedialog, messagebox
 
 import customtkinter as ctk
 import qrcode
@@ -57,6 +57,7 @@ APP_VERSION = "2.1.0"
 DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"]   # the recipe card
 RISE_SECONDS = 10                  # the sauce rises during the last 10 seconds before the auto-lock
 PANEL_WIDTH = 320                  # the details of the chosen account, on the right
+FORM_X = 34                        # the left and right margin of everything in the window of an account
 
 for f in ("Onest-Regular", "Onest-Bold"):
     ctk.FontManager.load_font(str(asset(f"fonts/{f}.ttf")))
@@ -115,13 +116,13 @@ def _win_private_copy(text):
         return False
 
 
-def settings_icon(name, size=24):
+def settings_icon(name, size=24, color=COLOR_TEXT):
     """Line icon in the color of the text (the same drawings as the phone app); "settings" is the ruota."""
     try:
         shape = Image.open(asset(f"icons/{name}.png")).convert("RGBA").getchannel("A")
     except OSError:
         return None
-    im = Image.new("RGBA", shape.size, COLOR_TEXT)
+    im = Image.new("RGBA", shape.size, color)
     im.putalpha(shape)
     return ctk.CTkImage(im, size=(size, size))
 
@@ -146,6 +147,56 @@ def set_window_icon(win):
         pass
 
 
+def set_icon(button, icon, name):
+    """A button that is only an icon; its name appears when the mouse stops on it."""
+    button.configure(text="", image=settings_icon(icon, 20, COLOR_TEXT_SECONDARY))
+    if not hasattr(button, "tip"):
+        tip = {"win": None, "job": None}
+
+        def hide(_ev=None):
+            if tip["job"]:
+                button.after_cancel(tip["job"])
+            if tip["win"]:
+                tip["win"].destroy()
+            tip["win"] = tip["job"] = None
+
+        def show():
+            hide()
+            w = tip["win"] = Toplevel(button)
+            w.overrideredirect(True)
+            w.attributes("-topmost", True)
+            Label(w, text=button.tip, font=(UI, 10), bg=COLOR_BORDER, fg=COLOR_TEXT, padx=8, pady=4).pack()
+            w.update_idletasks()
+            w.geometry(f"+{button.winfo_rootx() + (button.winfo_width() - w.winfo_reqwidth()) // 2}+{button.winfo_rooty() + button.winfo_height() + 4}")
+
+        def wait(_ev):
+            hide()
+            tip["job"] = button.after(500, show)
+        button.bind("<Enter>", wait, add="+")
+        for event in ("<Leave>", "<ButtonPress>", "<Destroy>"):
+            button.bind(event, hide, add="+")
+    button.tip = name
+
+
+def work_area(win):
+    """Left, top, right and bottom of the free part of the screen where this window is (on Windows without the taskbar)."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class Info(ctypes.Structure):
+                _fields_ = [("size", wintypes.DWORD), ("screen", wintypes.RECT), ("work", wintypes.RECT), ("flags", wintypes.DWORD)]
+            u32, info = ctypes.WinDLL("user32"), Info(size=ctypes.sizeof(Info))
+            u32.MonitorFromWindow.argtypes, u32.MonitorFromWindow.restype = [wintypes.HWND, wintypes.DWORD], wintypes.HMONITOR
+            u32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(Info)]
+            if u32.GetMonitorInfoW(u32.MonitorFromWindow(win.winfo_id(), 2), ctypes.byref(info)):      # 2: the nearest screen
+                return info.work.left, info.work.top, info.work.right, info.work.bottom
+        except (OSError, AttributeError):
+            pass
+    return 0, 0, win.winfo_screenwidth(), win.winfo_screenheight() - 48
+
+
 class Window(ctk.CTkToplevel):
     """Every window that opens above NSS."""
 
@@ -154,10 +205,20 @@ class Window(ctk.CTkToplevel):
         set_window_icon(self)                              # at once: customtkinter puts its own icon after 200 ms if there is none
         self.title(title)
         if size:
-            self.geometry(size)
+            self._place(app, *map(int, size.split("x")))
         self.configure(fg_color=COLOR_BG)
         self.transient(app)
         self.after(100, self._grab)
+
+    def _place(self, app, width, height):
+        """In the middle of NSS, and always whole on the screen: the buttons at the bottom must be in reach."""
+        k, title = self._get_window_scaling(), 40
+        left, top, right, bottom = work_area(app)
+        height = min(height, int((bottom - top) / k) - title)
+        w, h = round(width * k), round((height + title) * k)
+        x = app.winfo_rootx() + (app.winfo_width() - w) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - h) // 2
+        self.geometry(f"{width}x{height}+{max(left, min(x, right - w))}+{max(top, min(y, bottom - h))}")
 
     def _grab(self):
         try:
@@ -795,7 +856,7 @@ class App(ctk.CTk):
             return None
 
     def glowing_logo(self, parent, size):
-        """The big logo, floating slowly up and down. Returns the label or None."""
+        """The big logo: it floats up and down once when it appears. Returns the label or None."""
         try:
             base = Image.open(asset("logo.png")).convert("RGBA")
         except OSError:
@@ -816,7 +877,8 @@ class App(ctk.CTk):
                 if not lbl.winfo_exists():
                     return
                 lbl.configure(image=frames[i % len(frames)])
-                lbl.after(110, tick, i + 1)
+                if i < len(frames):
+                    lbl.after(110, tick, i + 1)
             except TclError:                                     # the window is closing
                 return
         lbl.after(110, tick)
@@ -851,27 +913,34 @@ class App(ctk.CTk):
             self.rerender()
 
     @staticmethod
-    def field(parent, placeholder, secret=False, width=320):
-        """A text box. With secret=True it hides the text and has a SHOW / HIDE switch inside it."""
+    def field(parent, placeholder, secret=False, width=320, label=None):
+        """A text box. With secret=True it hides the text and has a SHOW / HIDE switch inside it. With a label, the name stays above the
+        box also when it is full, and the box is as wide as the window."""
+        wrap = parent
+        if secret or label:
+            wrap = ctk.CTkFrame(parent, fg_color="transparent")
+            wrap.pack(**({"fill": "x", "padx": FORM_X, "pady": (0, 12)} if label else {"pady": 8}))
+        if label:
+            ctk.CTkLabel(wrap, text=label, font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, height=18, anchor="w").pack(fill="x", pady=(0, 4))
+        box = ctk.CTkFrame(wrap, fg_color="transparent") if secret else wrap
+        if secret:
+            box.pack(fill="x")
+        e = ctk.CTkEntry(box, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_INPUT,
+                         border_color=COLOR_BORDER, border_width=1, corner_radius=14, **({"show": "•"} if secret else {}))
+        e.pack(**({"fill": "x"} if label else {} if secret else {"pady": 8}))
+        e.label = label or placeholder                 # handy for the tests
         if not secret:
-            e = ctk.CTkEntry(parent, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_INPUT,
-                             border_color=COLOR_BORDER, border_width=1, corner_radius=14)
-            e.pack(pady=8)
             return e
-        wrap = ctk.CTkFrame(parent, fg_color="transparent")
-        wrap.pack(pady=8)
-        e = ctk.CTkEntry(wrap, width=width, height=42, placeholder_text=placeholder, text_color=COLOR_TEXT, fg_color=COLOR_INPUT,
-                         border_color=COLOR_BORDER, border_width=1, corner_radius=14, show="*")
-        e.pack()
 
         state = {"hidden": True}                       # we keep our own flag: CTkEntry swaps "show" while its placeholder is visible
 
         def toggle():
             state["hidden"] = not state["hidden"]
-            e.configure(show="*" if state["hidden"] else "")
-            eye.configure(text=t("show_pw") if state["hidden"] else t("hide_pw"))
-        eye = ctk.CTkButton(wrap, text=t("show_pw"), width=64, height=28, fg_color=COLOR_INPUT, bg_color=COLOR_INPUT, hover=False,
-                            text_color=COLOR_PRIMARY_TEXT, font=(UI, 13, "bold"), command=toggle)
+            e.configure(show="•" if state["hidden"] else "")
+            set_icon(eye, *(("eye", t("show_pw")) if state["hidden"] else ("eye_off", t("hide_pw"))))
+        eye = ctk.CTkButton(box, text="", width=36, height=30, fg_color=COLOR_INPUT, bg_color=COLOR_INPUT, hover=False,
+                            text_color=COLOR_TEXT_SECONDARY, font=(UI, 13, "bold"), command=toggle)
+        set_icon(eye, "eye", t("show_pw"))
         eye.place(relx=1.0, x=-6, rely=0.5, anchor="e")
         e.eye, e.state = eye, state                    # handy for the tests
         return e
@@ -1669,20 +1738,20 @@ class App(ctk.CTk):
             box["now"].pack(fill="x")
             ctk.CTkFrame(box["now"], height=8, fg_color="transparent").pack()
 
-        def row(icon, title, sub, command, on=None):
+        def row(icon, title, sub, command, on=None, arrow=True, color=COLOR_TEXT):
             r = ctk.CTkFrame(box["now"], fg_color="transparent", corner_radius=16, height=66, cursor="hand2")
             r.pack(fill="x", padx=8, pady=(0, 8))
-            img = settings_icon(icon)
+            img = settings_icon(icon, color=color)
             parts = [ctk.CTkLabel(r, image=img, text="", width=40) if img else ctk.CTkLabel(r, text="", width=40)]
             parts[0].pack(side="left", padx=(12, 12), pady=10)
             text = ctk.CTkFrame(r, fg_color="transparent")
             text.pack(side="left", fill="x", expand=True)
-            parts += [ctk.CTkLabel(text, text=title, font=(UI, 15, "bold"), text_color=COLOR_TEXT, anchor="w", height=22),
+            parts += [ctk.CTkLabel(text, text=title, font=(UI, 15, "bold"), text_color=color, anchor="w", height=22),
                       ctk.CTkLabel(text, text=sub, font=(UI, 12), text_color=COLOR_TEXT_SECONDARY, anchor="w", height=18)]
             parts[1].pack(fill="x")
             parts[2].pack(fill="x")
             if on is None:
-                chev = ctk.CTkLabel(r, text="›", font=(UI, 24), text_color=COLOR_TEXT_SECONDARY, width=24)
+                chev = ctk.CTkLabel(r, text="›" if arrow else "", font=(UI, 24), text_color=COLOR_TEXT_SECONDARY, width=24)
             else:
                 chev = self.switch(r, on, command)
             chev.pack(side="right", padx=(6, 14))
@@ -1702,7 +1771,7 @@ class App(ctk.CTk):
 
         self._drive_card(body)
         section(t("sec_security"))
-        row("lock", t("lock_now"), t("lock_now_sub"), lambda: (self.close_menu(), self.lock()))
+        row("lock", t("lock_now"), t("lock_now_sub"), lambda: (self.close_menu(), self.lock()), arrow=False)
         row("autolock", t("autolock"), t("al_" + self.autolock), redraw(lambda: self._choose(
             t("autolock"), [(k, t("al_" + k)) for k in AUTOLOCK], self.autolock, self.change_autolock)))
         row("leave", t("leave_name"), t("leave_" + self.leave_lock), redraw(lambda: self._choose(
@@ -1727,7 +1796,7 @@ class App(ctk.CTk):
         row("import", t("st_import"), t("st_import_sub"), self.show_restore)
         section(t("sec_reset"))
         row("reset", t("st_reset_set"), t("st_reset_set_sub"), self.reset_settings)
-        row("wipe", t("st_wipe"), t("st_wipe_sub"), self.wipe_all)
+        row("wipe", t("st_wipe"), t("st_wipe_sub"), self.wipe_all, color=COLOR_PRIMARY_TEXT)
         if support.on():
             section(t("pay_section"))
             card = ctk.CTkFrame(box["now"], fg_color="transparent")
@@ -1908,7 +1977,7 @@ class App(ctk.CTk):
         soft = look.mix(tint, "#FFFFFF", .12)
         ctk.CTkButton(row, text=t("edit_btn"), height=44, corner_radius=16, fg_color=soft, hover_color=look.mix(tint, "#FFFFFF", .2), text_color=COLOR_TEXT, font=(UI, 14, "bold"),
                       command=lambda: self.entry_dialog(e["id"])).grid(row=0, column=0, sticky="ew", padx=(0, 5))
-        ctk.CTkButton(row, text=t("delete_btn"), height=44, corner_radius=16, fg_color=soft, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_TEXT, font=(UI, 14, "bold"),
+        ctk.CTkButton(row, text=t("delete_btn"), height=44, corner_radius=16, fg_color=tint, hover_color=soft, text_color=COLOR_PRIMARY_TEXT, font=(UI, 14, "bold"),
                       command=lambda: self.delete_entry(e["id"])).grid(row=0, column=1, sticky="ew", padx=(5, 0))
         body = ctk.CTkFrame(p, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=(26, 6))
@@ -1917,26 +1986,34 @@ class App(ctk.CTk):
         ctk.CTkLabel(body, text=e["site"] if len(e["site"]) <= 60 else e["site"][:59] + "…", font=(UI, 28, "bold"), text_color=COLOR_TEXT, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w", pady=(8, 2))
         ctk.CTkLabel(body, text=self.use_line(e), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w")
 
-        def line(label, value, command):
+        def line(label, value, command, limit=26):                 # short enough to leave room for the small button beside it
             ctk.CTkLabel(body, text=label, font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, height=18).pack(anchor="w", pady=(14, 0))
-            b = ctk.CTkButton(body, text=value if len(value) <= 26 else value[:25] + "…", fg_color=tint, hover_color=soft, text_color=COLOR_TEXT, font=(UI, 16), anchor="w", height=32,
-                              corner_radius=0, command=command)
+            b = ctk.CTkButton(body, text=value if len(value) <= limit else value[:limit - 1] + "…", fg_color=tint, hover_color=soft, text_color=COLOR_TEXT, font=(UI, 16), anchor="w", height=32,
+                              corner_radius=0, border_spacing=0, command=command)
             b.pack(fill="x", padx=(0, 0))
             return b
+
+        def small(icon, name, beside, command=None):
+            b = ctk.CTkButton(body, text="", width=36, height=32, corner_radius=10, fg_color=tint, hover_color=soft, command=command)
+            set_icon(b, icon, name)
+            b.place(in_=beside, relx=1.0, rely=.5, anchor="e")
+            return b
         if e["user"]:
-            line("Username", e["user"], lambda: self.copy(e["user"], "toast_user", wipe=False))
+            copy_user = lambda: self.copy(e["user"], "toast_user", wipe=False)
+            self._panel_copy = small("copy", t("copy"), line(t("username"), e["user"], copy_user), copy_user)
         hidden = "•" * 12
         pw = line(t("password"), hidden, lambda: self.copy_password(e["id"]))
-        eye = ctk.CTkButton(body, text=t("show_pw"), width=70, height=28, fg_color=tint, hover_color=soft, text_color=COLOR_PRIMARY_TEXT, font=(UI, 14, "bold"))
+        eye = small("eye", t("show_pw"), pw)
+        shown = []
 
         def toggle():
-            show = eye.cget("text") == t("show_pw")
+            show = not shown
+            shown[:] = [True] if show else []
             text = e["pass"] if len(e["pass"]) <= 60 else e["pass"][:59] + "…"
             pw.configure(text=text if show else hidden)
             pw._text_label.configure(wraplength=int((PANEL_WIDTH - 130) * self._get_window_scaling()), justify="left") if pw._text_label else None
-            eye.configure(text=t("hide_pw") if show else t("show_pw"))
+            set_icon(eye, *(("eye_off", t("hide_pw")) if show else ("eye", t("show_pw"))))
         eye.configure(command=toggle)
-        eye.place(in_=pw, relx=1.0, rely=.5, anchor="e")
         self._panel_pw, self._panel_eye = pw, eye                 # for tests
 
     def copy(self, text, title_key, wipe=True):
@@ -2020,16 +2097,18 @@ class App(ctk.CTk):
         win.pack(fill="both", expand=True)
 
         head = ctk.CTkFrame(win, fg_color="transparent")
-        head.pack(fill="x", padx=34, pady=(14, 8))
+        head.pack(fill="x", padx=FORM_X, pady=(14, 12))
         preview = ctk.CTkLabel(head, text="", width=76, height=76, corner_radius=22)
         preview.pack(side="left")
         ctk.CTkLabel(head, text=t("edit_details" if old else "enter_details"), font=TITLE, text_color=COLOR_TEXT).pack(side="left", padx=16)
-        s_e = self.field(win, t("site_name"), width=500)
-        w_e = self.field(win, t("site_web"), width=500)
-        u_e = self.field(win, t("user_email"), width=500)
-        p_e = self.field(win, t("password"), width=500)
-        ctk.CTkButton(win, text=t("generate"), fg_color="transparent", hover_color=COLOR_BORDER, text_color=COLOR_PRIMARY_TEXT, height=32,
-                      command=lambda: (p_e.delete(0, "end"), p_e.insert(0, vt.generate_password()))).pack(anchor="e", padx=34)
+        s_e = self.field(win, "", label=t("site_name"))
+        w_e = self.field(win, t("site_web_ph"), label=t("site_web"))
+        u_e = self.field(win, "", label=t("user_email"))
+        p_e = self.field(win, "", secret=True, label=t("password"))
+        if not old.get("pass"):
+            p_e.eye.invoke()                                  # a password that is already there stays hidden; a new one is shown while it is typed
+        ctk.CTkButton(win, text=t("generate"), fg_color="transparent", hover_color=COLOR_BORDER, text_color=COLOR_TEXT_SECONDARY, height=32,
+                      command=lambda: (p_e.delete(0, "end"), p_e.insert(0, vt.generate_password()))).pack(anchor="e", padx=FORM_X)
         for box, value in ((s_e, old.get("site")), (w_e, old.get("url")), (u_e, old.get("user")), (p_e, old.get("pass"))):
             if value:
                 box.insert(0, value)
@@ -2038,10 +2117,11 @@ class App(ctk.CTk):
             w_e.insert(0, prefill["url"])
 
         def title(text):
-            ctk.CTkLabel(win, text=text, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(anchor="w", padx=36, pady=(16, 8))
+            ctk.CTkLabel(win, text=text, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(anchor="w", padx=FORM_X, pady=(16, 8))
         title(t("pasta_title"))
         grid = ctk.CTkFrame(win, fg_color="transparent")
-        grid.pack()
+        grid.pack(fill="x", padx=FORM_X - 4)
+        grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="p")
         shapes, colors = {}, {}
 
         def mark():
@@ -2054,13 +2134,13 @@ class App(ctk.CTk):
                 b.configure(border_color=COLOR_TEXT if n == look_["color"] else COLOR_BG)
             preview.configure(fg_color=look.tint(color), image=ctk.CTkImage(look.picture(look_, 120), size=(58, 58)))
         for n, key in enumerate(sync.PASTA):
-            b = ctk.CTkButton(grid, text=sync.PASTA_NAMES[n], compound="top", width=120, height=98, corner_radius=18, hover_color=COLOR_BORDER,
+            b = ctk.CTkButton(grid, text=sync.PASTA_NAMES[n], compound="top", width=120, height=98, corner_radius=12, hover_color=COLOR_BORDER,
                               text_color=COLOR_TEXT, border_width=2, font=(UI, 12), command=lambda k=key: (look_.update(pasta=k), mark()))
-            b.grid(row=n // 4, column=n % 4, padx=4, pady=4)
+            b.grid(row=n // 4, column=n % 4, padx=4, pady=4, sticky="ew")
             shapes[key] = b
         title(t("color_title"))
         line = ctk.CTkFrame(win, fg_color="transparent")
-        line.pack(anchor="w", padx=32)
+        line.pack(anchor="w", padx=FORM_X - 4)
         for n, c in enumerate(sync.COLORS):
             b = ctk.CTkButton(line, text="", width=48, height=48, corner_radius=24, fg_color=c, hover_color=c, border_width=3,
                               command=lambda n=n: (look_.update(color=n), mark()))
@@ -2070,7 +2150,7 @@ class App(ctk.CTk):
         self._shape_buttons, self._color_buttons = shapes, colors   # for tests
 
         icon_row = ctk.CTkFrame(win, fg_color="transparent")
-        icon_row.pack(fill="x", padx=36, pady=(20, 16))
+        icon_row.pack(fill="x", padx=FORM_X, pady=(20, 16))
         status = ctk.CTkLabel(icon_row, text=t("logo_ok") if look_["logo"] else t("no_logo"), text_color=COLOR_TEXT_SECONDARY)
         status.pack(side="left")
 
@@ -2123,8 +2203,12 @@ class App(ctk.CTk):
         drop = ctk.CTkButton(icon_row, text=t("logo_drop"), width=90, fg_color="transparent", text_color=COLOR_TEXT_SECONDARY, command=lambda: set_logo(None))
         if look_["logo"]:
             drop.pack(side="right", padx=(0, 8))
-        ctk.CTkButton(foot, text=t("save"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=48, width=500, corner_radius=16,
-                      font=(UI, 15, "bold"), command=save).pack(pady=14)
+        foot.grid_columnconfigure(0, weight=2, uniform="f")
+        foot.grid_columnconfigure(1, weight=3, uniform="f")
+        ctk.CTkButton(foot, text=t("cancel"), fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT, height=48, corner_radius=16,
+                      font=(UI, 15, "bold"), command=outer.destroy).grid(row=0, column=0, sticky="ew", padx=(FORM_X + 6, 6), pady=14)
+        ctk.CTkButton(foot, text=t("save"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=48, corner_radius=16,
+                      font=(UI, 15, "bold"), command=save).grid(row=0, column=1, sticky="ew", padx=(6, FORM_X + 22), pady=14)
 
     # ------------------------------------------------------ Help: lost Authenticator, lost password, restore from a backup
     def main_button(self, parent, text, command):

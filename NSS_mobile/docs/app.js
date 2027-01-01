@@ -49,13 +49,15 @@ function h(tag, attrs = {}, ...kids) {
 const btn = (text, cls, onclick, attrs = {}) => h("button", { type: "button", class: cls, onclick, ...attrs }, text);
 const input = (placeholder, type = "text", extra = {}) =>
   h("input", { type, placeholder, "aria-label": placeholder, autocomplete: "off", autocapitalize: "off", spellcheck: "false", ...extra });
+/** A button that is only an icon: its name is for the screen reader and for the mouse that stops on it. */
+const setIcon = (b, icon, name) => { b.replaceChildren(iconSpan(icon)); b.title = name; b.setAttribute("aria-label", name); return b; };
+const setEye = (b, shown) => setIcon(b, shown ? "eye_off" : "eye", t(shown ? "hide_pw" : "show_pw"));
 const withEye = (inp) => {                   // password box with a show / hide button
-  const eye = h("button", { type: "button", class: "eye", "aria-pressed": "false" }, t("show_pw"));
+  const eye = setEye(h("button", { type: "button", class: "eye" }), false);
   eye.addEventListener("click", () => {
     const show = inp.type === "password";
     inp.type = show ? "text" : "password";
-    eye.textContent = t(show ? "hide_pw" : "show_pw");
-    eye.setAttribute("aria-pressed", String(show));
+    setEye(eye, show);
   });
   return h("div", { class: "pwwrap" }, inp, eye);
 };
@@ -463,7 +465,7 @@ function glide(el, frames, ms, more = {}) {
 }
 const onScreen = (r) => r.bottom > -100 && r.top < innerHeight + 100;
 
-/** The big logo: the tomato shield breathes, steam rises from it, a halo glows behind it. */
+/** The big logo: when it appears the tomato shield breathes once and a little steam rises from it. */
 function logoStage(size = 176) {
   const st = h("div", { class: "logo-stage", "aria-hidden": "true" });
   st.style.setProperty("--size", `${size}px`);
@@ -1326,23 +1328,23 @@ async function details(id) {
   let art = null;
   const asked = bottomSheet((d, done) => {
     const field = (label, value, ...more) => h("div", { class: "line" }, h("div", {}, h("span", { class: "lab" }, label), value), ...more);
-    const small = (text, go) => btn(text, "small", go);
+    const small = (go) => btn("", "small", go);
+    let shown = false;
     const pass = h("span", { class: "val" }, "•".repeat(10));
-    const eye = small(t("show_pw"), () => {
-      const show = eye.getAttribute("aria-pressed") !== "true";
-      pass.textContent = show ? byId(id)?.pass ?? "" : "•".repeat(10);
-      eye.textContent = t(show ? "hide_pw" : "show_pw");
-      eye.setAttribute("aria-pressed", String(show));
-    });
+    const eye = setEye(small(() => {
+      shown = !shown;
+      pass.textContent = shown ? byId(id)?.pass ?? "" : "•".repeat(10);
+      setEye(eye, shown);
+    }), false);
     art = tint(h("span", { class: "art" }, picture(e)), e);
     const main = btn(t("sheet_pw"), "primary big", () => copyPassword(id, main));
     d.append(h("div", { class: "account" },
       h("div", { class: "account-top" }, art,
         h("div", {}, h("h2", {}, e.site), h("p", {}, useLine(e)), e.url ? h("p", {}, e.url) : null)),
-      field(t("username"), h("span", { class: "val" }, e.user || "-"), e.user ? small(t("copy"), () => done("user")) : null),
+      field(t("username"), h("span", { class: "val" }, e.user || "-"), e.user ? setIcon(small(() => done("user")), "copy", t("copy")) : null),
       field(t("password"), pass, eye),
       main,
-      h("div", { class: "two" }, btn(t("aria_edit"), "big", () => done("edit")), btn(t("aria_delete"), "big", () => done("del"))),
+      h("div", { class: "two" }, btn(t("aria_edit"), "big", () => done("edit")), btn(t("aria_delete"), "big remove", () => done("del"))),
       btn(t("close_btn"), "link", () => done(null))));
   });
   flyPasta(tile, art);
@@ -1387,10 +1389,12 @@ function entryDialog(id = null, prefill = null) {
   const old = id === null ? prefill : byId(id);
   return bottomSheet((d, done) => {
     const labeled = (label, el) => h("label", { class: "lab" }, label, el);
-    const site = input(t("site_name"), "text", { value: old?.site ?? "" });
-    const url = input(t("site_web"), "text", { value: old?.url ?? "", inputmode: "url" });
-    const user = input(t("user_email"), "text", { value: old?.user ?? "", inputmode: "email" });
-    const pass = input(t("password"), "text", { value: old?.pass ?? "" });
+    const site = input(t("site_name"), "text", { placeholder: "", value: old?.site ?? "" });
+    const url = input(t("site_web"), "text", { placeholder: t("site_web_ph"), value: old?.url ?? "", inputmode: "url" });
+    const user = input(t("user_email"), "text", { placeholder: "", value: old?.user ?? "", inputmode: "email" });
+    const pass = input(t("password"), "password", { placeholder: "", value: old?.pass ?? "", autocomplete: "new-password" });
+    const passBox = withEye(pass);
+    if (!old?.pass) passBox.lastChild.click();                   // a password that is already there stays hidden; a new one is shown while it is typed
     const look = {
       logo: old?.logo ?? null,
       pasta: old?.pasta ?? leastUsed(vault.entries.map((e) => e.pasta), PASTA),
@@ -1422,7 +1426,7 @@ function entryDialog(id = null, prefill = null) {
     });
     box.append(
       h("div", { class: "account-top" }, art, h("div", {}, h("h2", {}, t(id === null ? "dlg_title" : "dlg_edit")), what)),
-      labeled(t("site_name"), site), labeled(t("site_web"), url), labeled(t("user_email"), user), labeled(t("password"), pass),
+      labeled(t("site_name"), site), labeled(t("site_web"), url), labeled(t("user_email"), user), h("div", { class: "lab" }, t("password"), passBox),
       btn(t("generate"), "", () => { pass.value = generatePassword(); }),
       h("h3", {}, t("pasta_title")), h("div", { class: "shapes" }, ...shapes),
       h("h3", {}, t("color_title")), h("div", { class: "colors" }, ...colors),
@@ -1541,10 +1545,11 @@ function choose(title, options, current) {
 }
 
 
-function settingRow(icon, title, sub, onclick, trailing = "chev") {
-  const tail = trailing === "chev" ? h("span", { class: "st-chev", "aria-hidden": "true" }, "›")
+/** trailing: "chev" (opens something), "" (does it at once) or true / false for a switch. */
+function settingRow(icon, title, sub, onclick, trailing = "chev", cls = "") {
+  const tail = trailing === "" ? null : trailing === "chev" ? h("span", { class: "st-chev", "aria-hidden": "true" }, "›")
     : h("span", { class: `switch${trailing ? " on" : ""}`, role: "switch", "aria-checked": String(!!trailing) });
-  return h("button", { type: "button", class: "st-row", onclick },
+  return h("button", { type: "button", class: `st-row ${cls}`.trim(), onclick },
     iconSpan(icon),
     h("span", { class: "st-text" }, h("span", { class: "st-title" }, title), sub ? h("span", { class: "st-sub" }, sub) : null), tail);
 }
@@ -1607,7 +1612,7 @@ function settingsScreen() {
   const later = (fn) => async () => { await fn(); if (vault && rerender === settingsScreen) settingsScreen(); };          // redrawn after a change
   const bio = bioStatus(), quick = quickStatus(), af = autofillStatus();
   const security = [
-    settingRow("lock", t("lock_now"), t("lock_now_sub"), lock),
+    settingRow("lock", t("lock_now"), t("lock_now_sub"), lock, ""),
     ["on", "off", "none"].includes(bio)
       ? settingRow("fingerprint", t("bio_name"), t(bio === "on" ? "st_bio_on" : bio === "none" ? "st_bio_none" : "st_bio_off"), later(() => bioSetup("strong")), bio === "on") : null,
     ["on", "off", "none"].includes(quick)
@@ -1653,7 +1658,7 @@ function settingsScreen() {
     ]],
     [t("sec_reset"), [
       settingRow("reset", t("st_reset_set"), t("st_reset_set_sub"), later(resetSettings)),
-      settingRow("wipe", t("st_wipe"), t("st_wipe_sub"), wipeAll),
+      settingRow("wipe", t("st_wipe"), t("st_wipe_sub"), wipeAll, "chev", "remove"),
     ]],
   ].filter(Boolean);
   page("settings", h("main", { class: "prefs" }, canDrive() ? driveCard() : null,
