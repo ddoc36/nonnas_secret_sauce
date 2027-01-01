@@ -178,12 +178,17 @@ final class AutofillSupport {
 
     private static String title() { return "it".equals(Locale.getDefault().getLanguage()) ? "Compila con NSS" : "Fill with NSS"; }
 
-    /** The dark box under the field. */
+    /** The box under the field, light or dark as NSS is. */
     private static RemoteViews row(Context c, String domain) {
         RemoteViews rv = new RemoteViews(c.getPackageName(), res(c, "layout", "af_item"));
         rv.setTextViewText(res(c, "id", "af_title"), title());
         rv.setTextViewText(res(c, "id", "af_text"), domain);
         rv.setImageViewResource(res(c, "id", "af_way"), res(c, "drawable", Biometric.mode(c).isEmpty() ? "af_lock" : "af_finger"));
+        boolean light = MainActivity.light(c);
+        rv.setInt(res(c, "id", "af_root"), "setBackgroundColor", light ? 0xFFFFFFFF : 0xFF161616);
+        rv.setTextColor(res(c, "id", "af_title"), light ? 0xFF1D1A18 : 0xFFF4F4F2);
+        rv.setTextColor(res(c, "id", "af_text"), light ? 0xFF5F5751 : 0xFFC4C4C0);
+        rv.setInt(res(c, "id", "af_way"), "setColorFilter", light ? 0xFFB02E1B : 0xFFFF8D78);
         return rv;
     }
 

@@ -22,6 +22,9 @@ public class AutofillActivity extends MainActivity {
     int pageColor() { return 0; }
 
     @Override
+    int navColor() { return light(this) ? 0xFFFFFFFF : 0xFF161616; }
+
+    @Override
     boolean deliverFill(String user, String pass) {
         if (!"fill".equals(getIntent().getStringExtra(AutofillSupport.EXTRA_MODE))) return false;
         Intent out = AutofillSupport.resultFor(this, getIntent(), user, pass);
