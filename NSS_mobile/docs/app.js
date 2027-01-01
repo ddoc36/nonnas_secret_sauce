@@ -1549,7 +1549,7 @@ function entryDialog(id = null, prefill = null) {
       pasta: old?.pasta ?? leastUsed(vault.entries.map((e) => e.pasta), shownPasta()),
       color: old?.color ?? leastUsed(vault.entries.map((e) => e.color), shownColors()),
     };
-    const art = tint(h("span", { class: "art" }), look), what = h("p", {}), drop = btn(t("logo_drop"), "small", () => { look.logo = null; draw(); });
+    const art = tint(h("span", { class: "art" }), look), what = h("h3", {}), drop = btn(t("logo_drop"), "small", () => { look.logo = null; draw(); });
     const wanted = shownPasta(), offered = ALL_PASTA.filter((p) => wanted.includes(p) || p === look.pasta);
     const shape = (p) => { const name = ALL_PASTA_NAMES[ALL_PASTA.indexOf(p)];
       return h("button", { type: "button", class: "shape", "data-pasta": p, "aria-label": name, title: name,
@@ -1563,10 +1563,13 @@ function entryDialog(id = null, prefill = null) {
     const colors = inks.map((i) => tint(h("button", { type: "button", class: "color", "aria-label": t("col_" + i), title: t("col_" + i),
       onclick: () => { look.color = i; draw(); } }), { color: i }));
     const box = tint(h("div", { class: "account" }), look);
+    const strip = h("div", { class: "shapes strip" }, ...shapes, ...(locked ? [locked] : []));
+    strip.addEventListener("wheel", (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { strip.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+    const die = setIcon(h("button", { type: "button", class: "die", onclick: () => { pass.value = generatePassword(); } }), "dice", t("generate"));
     const draw = () => {
       art.replaceChildren(picture(look));
       tint(art, look); tint(box, look);
-      what.textContent = look.logo ? t("logo_ok") : ALL_PASTA_NAMES[ALL_PASTA.indexOf(look.pasta)];
+      what.textContent = look.logo ? t("logo_ok") : ALL_PASTA_NAMES[ALL_PASTA.indexOf(look.pasta)];      // only the name of the chosen shape
       drop.hidden = !look.logo;
       shapes.forEach((x) => x.setAttribute("aria-pressed", String(!look.logo && x.dataset.pasta === look.pasta)));
       colors.forEach((x, n) => x.setAttribute("aria-pressed", String(inks[n] === look.color)));
@@ -1582,10 +1585,9 @@ function entryDialog(id = null, prefill = null) {
       if (await persist()) { refresh(); done(true); } else save.disabled = false;
     });
     box.append(
-      h("div", { class: "account-top" }, art, h("div", {}, h("h2", {}, t(id === null ? "dlg_title" : "dlg_edit")), what)),
-      labeled(t("site_name"), site), labeled(t("site_web"), url), labeled(t("user_email"), user), h("div", { class: "lab" }, t("password"), passBox),
-      btn(t("generate"), "", () => { pass.value = generatePassword(); }),
-      h("h3", {}, t("pasta_title")), h("div", { class: "shapes" }, ...shapes, ...(locked ? [locked] : [])),
+      h("div", { class: "account-top" }, art, h("div", {}, h("h2", {}, t(id === null ? "dlg_title" : "dlg_edit")))),
+      labeled(t("site_name"), site), labeled(t("site_web"), url), labeled(t("user_email"), user), h("div", { class: "lab" }, t("password"), h("div", { class: "with-die" }, passBox, die)),
+      what, strip,
       h("h3", {}, t("color_title")), h("div", { class: "colors" }, ...colors),
       h("div", { class: "two" }, btn(t("load_icon"), "", () => pickFile("image/*", async (file) => {
         try { look.logo = await thumbnail(file); draw(); } catch { info(t("error"), t("bad_image")); }
@@ -1593,6 +1595,7 @@ function entryDialog(id = null, prefill = null) {
       h("div", { class: "two end" }, btn(t("cancel"), "big", () => done(false)), save));
     draw();
     d.append(box);
+    requestAnimationFrame(() => { const on = strip.querySelector('[aria-pressed="true"]'); if (on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - strip.clientWidth / 2; });
   });
 }
 
@@ -1721,7 +1724,7 @@ function driveCard() {
   const text = st === "ok" ? (min < 1 ? t("gd_ok") : t("gd_ok_min", { n: min })) : t({ offline: "gd_offline", server: "gd_server", auth: "gd_auth", other_vault: "gd_other" }[st] ?? "gd_working");
   const act = st === "auth" ? btn(t("gd_reconnect"), "primary big", driveOn) : st === "other_vault" ? btn(t("gd_open"), "primary big", driveJoin) : null;
   card.append(head(who), h("p", { class: ["auth", "other_vault"].includes(st) ? "warn" : "", role: "status" }, text), act ?? "",
-    settingRow("reset", t("gd_auto"), t("gd_auto_sub"), () => {
+    settingRow("refresh", t("gd_auto"), t("gd_auto_sub"), () => {
       try { if (driveAuto()) localStorage.setItem(AUTO_KEY, "off"); else localStorage.removeItem(AUTO_KEY); } catch { /* nothing to do */ }
       sync.soon();
       redraw(false);
@@ -1802,11 +1805,11 @@ function pickList(title, all, key, picture, name) {
 const pickSettings = () => {
   const count = (on, all) => t("n_of", { n: on.length, m: all.length });
   subPage(pickSettings, t("st_pick"), [
-    settingRow("pantry", t("pasta_title"), count(shownPasta(), ownPasta()), async () => {
+    settingRow("shape", t("pasta_title"), count(shownPasta(), ownPasta()), async () => {
       await pickList(t("pasta_title"), ownPasta, HIDE_PASTA, (p) => tint(h("span", { class: "pick-pic" }, pastaSvg(p)), { color: 0 }), (p) => ALL_PASTA_NAMES[ALL_PASTA.indexOf(p)]);
       if (vault) pickSettings();
     }),
-    settingRow("pencil", t("color_title"), count(shownColors(), allColors()), async () => {
+    settingRow("palette", t("color_title"), count(shownColors(), allColors()), async () => {
       await pickList(t("color_title"), allColors, HIDE_COLOR, (i) => tint(h("span", { class: "pick-dot" }), { color: i }), (i) => t("col_" + i));
       if (vault) pickSettings();
     }),
@@ -1867,7 +1870,7 @@ function settingsScreen() {
         newsHidden = false;
         newsCheck();
       }), kept(NEWS_KEY) === "on"),
-      settingRow("reset", t("st_news_now"), t("st_news_have", { v: APP_VERSION }), () => newsCheck(true)),
+      settingRow("refresh", t("st_news_now"), t("st_news_have", { v: APP_VERSION }), () => newsCheck(true)),
     ]] : null,
     ["", [
       settingRow("export", t("sec_data"), t("st_data_sub"), dataSettings),
