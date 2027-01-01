@@ -116,7 +116,12 @@ At the end the phone asks if you want to get in with your fingerprint or face, a
 | Unlock with your finger or face | On the phone, **Settings > Fingerprint** or **Face recognition** |
 | Have the same accounts everywhere | **Settings > Google Drive** on each device |
 | Keep a copy in a file | **Settings > Export vault** |
-| Change the picture of an account | Tap it, then **Edit**: sixteen shapes of pasta, sixteen colors, or your own icon |
+| Change the picture of an account | Tap it, then **Edit**: fourteen shapes of pasta, sixteen colors, or your own icon. A few more shapes are hidden: you have to find them |
+| Find an account | Tap the magnifying glass and write a part of its name |
+| Switch between light and dark | The sun and moon button |
+| Change language | The round button with **EN** or **IT** |
+| Choose which shapes and colors are offered | **Settings > Personalization** |
+| Get help | **Help** on the login screen |
 | Change when NSS locks itself | **Settings > Auto-lock** |
 | Have all the tiles equal | **Settings > Bigger when used more** |
 

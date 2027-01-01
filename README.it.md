@@ -116,7 +116,12 @@ Alla fine il telefono ti chiede se vuoi entrare con l'impronta o con il viso, e 
 | Entrare con il dito o con il viso | Sul telefono, **Impostazioni > Impronta digitale** o **Riconoscimento del viso** |
 | Avere gli stessi account ovunque | **Impostazioni > Google Drive** su ogni dispositivo |
 | Tenere una copia in un file | **Impostazioni > Esporta vault** |
-| Cambiare il disegno di un account | Toccalo, poi **Modifica**: sedici formati di pasta, sedici colori, o la tua icona |
+| Cambiare il disegno di un account | Toccalo, poi **Modifica**: quattordici formati di pasta, sedici colori, o la tua icona. Qualche altro formato è nascosto: lo devi trovare |
+| Trovare un account | Tocca la lente e scrivi una parte del nome |
+| Passare da chiaro a scuro | Il tasto con il sole e la luna |
+| Cambiare lingua | Il tasto tondo con **EN** o **IT** |
+| Scegliere quali formati e colori vengono proposti | **Impostazioni > Personalizzazione** |
+| Avere aiuto | **Aiuto** nella schermata di accesso |
 | Cambiare quando NSS si blocca da solo | **Impostazioni > Blocco automatico** |
 | Avere tutti i riquadri uguali | **Impostazioni > Più grandi se usati di più** |
 
