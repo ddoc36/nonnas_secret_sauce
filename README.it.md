@@ -48,7 +48,7 @@ Android 7 o più recente. Per compilare gli accessi serve Android 9.
 **Per far compilare e salvare gli accessi a NSS:**
 
 1. In NSS apri **Impostazioni** e attiva **Servizio di compilazione**. Si apre Android: scegli **NSS**.
-2. Torna in NSS. Se usi Chrome, premi **Apri impostazioni di Chrome**, scegli **Usa un altro servizio di compilazione automatica** e riavvia Chrome.
+2. Torna in NSS. Poi premi **Browser**, scegli il tuo e apri le sue impostazioni. In Chrome scegli **Usa un altro servizio di compilazione automatica** e riavvialo.
 
 È tutto: tocca una casella di accesso e NSS ti suggerisce l'account, senza uscire dal browser. Dopo un accesso con una password nuova, Android chiede se salvarla; premi **Salva** e NSS mostra la sua scheda, dove controlli la password e correggi il nome utente. Per non avere due app che ti chiedono di salvare lo stesso accesso, [spegni il salva password del browser](#browser-telefono).
 

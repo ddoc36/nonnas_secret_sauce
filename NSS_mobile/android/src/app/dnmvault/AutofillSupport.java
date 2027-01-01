@@ -294,27 +294,44 @@ final class AutofillSupport {
         }
     }
 
-    private static final String CHROME = "com.android.chrome";
+    /** The browsers on this phone: [{"id", "name", "nss": "on", "off" or ""}]. */
+    static String browsers(Context c) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        org.json.JSONArray list = new org.json.JSONArray();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE);
+        try {
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(web, android.content.pm.PackageManager.MATCH_ALL)) {
+                String id = r.activityInfo.packageName;
+                if (id.equals(c.getPackageName()) || !seen.add(id)) continue;
+                list.put(new org.json.JSONObject().put("id", id).put("name", String.valueOf(r.activityInfo.applicationInfo.loadLabel(pm))).put("nss", browserUses(c, id)));
+            }
+        } catch (Throwable t) { /* the list stays as it is */ }
+        return list.toString();
+    }
 
-    /** Chrome has a switch of its own: "on" if it asks the phone's service (NSS), "off" if it uses Google's passwords, "" if unknown. */
-    static String chrome(Context c) {
+    /** Chrome and some browsers made from it have a switch of their own: "on" if they ask the phone's service (NSS), "off" if not, "" if unknown. */
+    private static String browserUses(Context c, String id) {
         android.database.Cursor q = null;
         try {
-            q = c.getContentResolver().query(android.net.Uri.parse("content://" + CHROME + ".AutofillThirdPartyModeContentProvider/autofill_third_party_mode"),
+            q = c.getContentResolver().query(android.net.Uri.parse("content://" + id + ".AutofillThirdPartyModeContentProvider/autofill_third_party_mode"),
                     new String[]{"autofill_third_party_state"}, null, null, null);
             if (q == null || !q.moveToFirst()) return "";
             return q.getInt(q.getColumnIndexOrThrow("autofill_third_party_state")) == 1 ? "on" : "off";
-        } catch (Throwable t) {                               // no Chrome, or an old one
+        } catch (Throwable t) {                               // a browser that does not say
             return "";
         } finally {
             if (q != null) q.close();
         }
     }
 
-    /** The page of Chrome's settings with that switch. */
-    static Intent chromeIntent() {
-        return new Intent("android.intent.action.APPLICATION_PREFERENCES").addCategory(Intent.CATEGORY_DEFAULT)
-                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(CHROME);
+    /** Opens the settings of a browser; the browser itself if it has no way to them. */
+    static void openBrowser(Context c, String id) {
+        Intent settings = new Intent("android.intent.action.APPLICATION_PREFERENCES").addCategory(Intent.CATEGORY_DEFAULT)
+                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(id);
+        try { c.startActivity(settings); return; } catch (Throwable ignored) { }
+        try { c.startActivity(new Intent("android.intent.action.APPLICATION_PREFERENCES").setPackage(id)); return; } catch (Throwable ignored) { }
+        try { c.startActivity(c.getPackageManager().getLaunchIntentForPackage(id)); } catch (Throwable ignored) { }
     }
 
     /**

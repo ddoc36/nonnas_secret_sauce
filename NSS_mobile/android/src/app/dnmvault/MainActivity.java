@@ -295,20 +295,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String autofillStatus() { return AutofillSupport.status(MainActivity.this); }
 
-        /** "on", "off" or "": does Chrome let NSS fill in? */
+        /** The browsers on this phone, and whether each one lets NSS fill in. */
         @JavascriptInterface
-        public String chromeStatus() { return AutofillSupport.chrome(MainActivity.this); }
+        public String browsers() { return AutofillSupport.browsers(MainActivity.this); }
 
         @JavascriptInterface
-        public void openChromeSettings() {
+        public void openBrowser(final String id) {
             runOnUiThread(new Runnable() {
-                public void run() {
-                    try { startActivity(AutofillSupport.chromeIntent()); } catch (Throwable ignored) { }
-                }
+                public void run() { AutofillSupport.openBrowser(MainActivity.this, id); }
             });
         }
 
-        /** Android's own page, where the person chooses by hand. */
         @JavascriptInterface
         public void openAutofillSettings() {
             runOnUiThread(new Runnable() {

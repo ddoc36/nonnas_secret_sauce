@@ -33,6 +33,7 @@ export const ICONS = {
   import: '<path d="M12 14.6v-11"/><path d="M7.6 7.9 12 3.5l4.4 4.4"/><path d="M4 15.5v3a2.5 2.5 0 0 0 2.5 2.5h11a2.5 2.5 0 0 0 2.5-2.5v-3"/>',
   grow: '<rect x="3.5" y="3.5" width="10" height="10" rx="2.4"/><rect x="16.5" y="3.5" width="4" height="4" rx="1.2"/><rect x="16.5" y="10" width="4" height="4" rx="1.2"/><rect x="3.5" y="16.5" width="4" height="4" rx="1.2"/><path d="M12 20.5h8.5V17"/>',
   backup: '<path d="M6 3.5h8l4.5 4.5v12.5h-12.5z"/><path d="M14 3.5V8h4.5M12 11.5v5M9.8 14.4l2.2 2.2 2.2-2.2"/>',
+  browser: '<rect x="3" y="4.5" width="18" height="15" rx="2.5"/><path d="M3 9.5h18M6.5 7h.01M9.5 7h.01"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   pantry: '<rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M4 9.2h16M4 14.8h16M8 6.4v.1M12 6.4v.1M9 12v.1M15 12v.1M8 17.7v.1M13 17.7v.1"/>',

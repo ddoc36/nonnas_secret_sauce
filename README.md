@@ -48,7 +48,7 @@ Android 7 or newer. Filling in logins needs Android 9.
 **To let NSS fill in and save your logins:**
 
 1. In NSS open **Settings** and turn on **Autofill service**. Android opens: choose **NSS**.
-2. Go back to NSS. If you use Chrome, press **Open Chrome's settings**, choose **Autofill using another service** and restart Chrome.
+2. Go back to NSS. Then press **Browser**, choose yours and open its settings. In Chrome, choose **Autofill using another service** and restart it.
 
 That is all: tap a login box and NSS suggests your account, without leaving the browser. After you sign in with a new password, Android asks whether to save it; press **Save** and NSS shows its card, where you can check the password and correct the username. So that two apps do not ask you to save the same login, [turn off your browser's own password saving](#phone-browser).
 

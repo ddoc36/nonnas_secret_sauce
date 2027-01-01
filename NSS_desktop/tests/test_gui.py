@@ -261,7 +261,7 @@ labs = [w.cget("text") for w in walk(app._menu) if isinstance(w, ctk.CTkLabel)]
 assert "Settings" in labs and all(x in labs for x in ("Security", "Appearance", "Your data"))     # Android-style sections
 assert "After 15 minutes" in labs                                               # current values
 rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
-assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Bigger when used more", "Export vault", "Import vault"} and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
+assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Bigger when used more", "Your data", "Reset"} and "Export vault" not in rows and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
 assert all(main.settings_icon(n) is not None for n in ("autolock", "authenticator", "language", "grow", "export", "cloud", "settings", "import"))
 app._no_wait = True
 rows["Auto-lock"].command(); pump(app)
@@ -269,6 +269,9 @@ radios = [w for w in walk(app._chooser) if isinstance(w, ctk.CTkRadioButton)]
 assert [r.cget("text") for r in radios] == ["After 1 minute", "After 5 minutes", "After 10 minutes", "After 15 minutes", "After 30 minutes", "Off: NSS stays open"]
 shot(app._chooser, "11c_autolock_choices") if False else None
 radios[1].invoke(); pump(app); assert app.autolock == "5" and settings.get("autolock") == "5"
+rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
+rows["Your data"].command(); pump(app)                                          # one step inside Settings
+assert {w.title for w in walk(app._menu_body) if hasattr(w, "command") and hasattr(w, "title")} >= {"Export vault", "Import vault"}
 app._nav["home"].invoke(); assert app._menu is None
 app.toggle_menu(); assert app._menu is not None; app.toggle_menu(); assert app._menu is None           # il pulsante apre e chiude
 app.destroy()

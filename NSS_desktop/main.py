@@ -55,6 +55,7 @@ COOK_MIN_SECONDS = 1.2            # the "cooking" screen stays at least this lon
 TIP_COUNT = 12
 APP_VERSION = "2.1.1"
 DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"]   # the recipe card
+MAREA_SECONDS = .7                 # after unlocking, the time the sauce takes to cover the window
 RISE_SECONDS = 10                  # the sauce rises during the last 10 seconds before the auto-lock
 PANEL_WIDTH = 320                  # the details of the chosen account, on the right
 FORM_X = 34                        # the left and right margin of everything in the window of an account
@@ -842,9 +843,9 @@ class App(ctk.CTk):
         if widget is None:
             self._toast_close()
             self._menu = None
-        keep = self._rise.canvas if getattr(self, "_rise", None) else None    # the sauce stays while the screen changes under it
+        keep = [x.canvas for x in (getattr(self, "_rise", None), getattr(self, "_tide", None)) if x]    # the sauce stays while the screen changes under it
         for w in (widget or self).winfo_children():
-            if w is not keep:
+            if w not in keep:
                 w.destroy()
 
     def logo(self, size):
@@ -855,41 +856,17 @@ class App(ctk.CTk):
         except OSError:
             return None
 
-    def glowing_logo(self, parent, size):
-        """The big logo: it floats up and down once when it appears. Returns the label or None."""
-        try:
-            base = Image.open(asset("logo.png")).convert("RGBA")
-        except OSError:
-            return None
-        base.thumbnail((size, size))
-        pad = 8
-        full = size + 2 * pad
-        def render(k):
-            im = Image.new("RGBA", (full, full), (0, 0, 0, 0))
-            im.alpha_composite(base, ((full - base.width) // 2, (full - base.height) // 2 - round(3 * math.sin(2 * math.pi * k / 16))))
-            return ctk.CTkImage(im, size=im.size)
-        frames = [render(k) for k in range(16)]
-        lbl = ctk.CTkLabel(parent, image=frames[0], text="")
-        lbl.frames = frames
-
-        def tick(i=0):
-            try:
-                if not lbl.winfo_exists():
-                    return
-                lbl.configure(image=frames[i % len(frames)])
-                if i < len(frames):
-                    lbl.after(110, tick, i + 1)
-            except TclError:                                     # the window is closing
-                return
-        lbl.after(110, tick)
-        return lbl
+    def big_logo(self, parent, size):
+        """The big logo of the first screens. It stands still. Returns the label or None."""
+        img = self.logo(size)
+        return ctk.CTkLabel(parent, image=img, text="", width=size + 16, height=size + 16) if img else None
 
     def center(self, lang=True):
         """Clears the window and returns a centered frame with the logo, title and language menu."""
         self.clear()
         f = ctk.CTkFrame(self, fg_color="transparent")
         f.place(relx=0.5, rely=0.5, anchor="center")
-        logo = self.glowing_logo(f, 170) if lang else None
+        logo = self.big_logo(f, 170) if lang else None
         self._logo_lbl = logo
         if logo:
             logo.pack(pady=(0, 0))
@@ -1159,9 +1136,10 @@ class App(ctk.CTk):
         def finish():
             if "out" not in box or time.time() - started < (0.5 if self._for_browser else COOK_MIN_SECONDS):
                 return self.after(50, finish)
-            cooking.close()
             self._busy = False
             kind, a, b = box["out"]
+            if kind != "ok":
+                cooking.close()
             if kind != "ok" and self._help_win is not None:
                 self._help_win.deiconify()
                 self._help_win.grab_set()
@@ -1176,13 +1154,17 @@ class App(ctk.CTk):
             self.fails = 0
             first = self._first_run()
             if not self._put_in_place(a):
-                return
+                return cooking.close()
             self.close_help()
+            quiet = not (first or recovery or a.new_codes or self._for_browser)      # nothing to say first: straight into the app
             self.vault, self._sizes, self.selected = a, None, None
             self._fresh, self._tip = not self._for_browser, random.randint(1, TIP_COUNT)
             self.last_activity = time.time()
             if recovery:
                 messagebox.showinfo(t("recovery_title"), t("recovery_used", n=b))
+            if quiet and motion.allowed():
+                self._marea()                            # drawn over the pot; the pantry is built under it at once
+            cooking.close()
             if first and not a.new_codes:
                 self.setup_news(t("first_done"))
             else:
@@ -1196,13 +1178,19 @@ class App(ctk.CTk):
             self._for_browser = False
         finish()
 
+    def _marea(self):
+        """After unlocking, the tide: the sauce rises over the screen and goes down to show the pantry."""
+        start = time.time()
+        self._tide = SauceRise(self, progress=lambda: min(1.0, (time.time() - start) / MAREA_SECONDS), on_full=lambda: None,
+                               on_gone=lambda: setattr(self, "_tide", None), bg=COLOR_BG)
+
     # ------------------------------------------------------------ first run: one thing at a time
     def show_setup(self):
         """The first question: a new vault, or the one that is already on another device?"""
         self.rerender = self.show_setup
         self._drop_source()
         f = self.setup_page(lang=True)
-        logo = self._logo_lbl = self.glowing_logo(f, 130)
+        logo = self._logo_lbl = self.big_logo(f, 130)
         if logo:
             logo.pack()
         self.heading(f, t("first_title"), t("first_ask"))
@@ -1360,7 +1348,7 @@ class App(ctk.CTk):
     def setup_end(self, hello=""):
         """Everything is ready. The only page of the first run that mentions the donation."""
         f = self.setup_page()
-        logo = self._logo_lbl = self.glowing_logo(f, 130)
+        logo = self._logo_lbl = self.big_logo(f, 130)
         if logo:
             logo.pack(pady=(0, 10))
         self.heading(f, hello or t("end_title"), t("end_text"))
@@ -1659,6 +1647,7 @@ class App(ctk.CTk):
     def open_menu(self):
         if self._menu is not None or not self.vault:
             return
+        self._settings_sub = None
         self._menu = page = ctk.CTkFrame(self, fg_color=COLOR_BG, corner_radius=0)
         page.place(in_=self._page, x=0, y=0, relwidth=1, relheight=1)
         moving = ctk.CTkFrame(page, fg_color=COLOR_BG, corner_radius=0)          # the page covers the pantry at once; only what is in it moves
@@ -1732,8 +1721,11 @@ class App(ctk.CTk):
 
         box = {}
 
-        def section(title):
-            ctk.CTkLabel(body, text=title, font=(UI, 15, "bold"), text_color=COLOR_TEXT, anchor="w").pack(fill="x", padx=(6, 10), pady=(22, 8))
+        def section(title=None):
+            if title:
+                ctk.CTkLabel(body, text=title, font=(UI, 15, "bold"), text_color=COLOR_TEXT, anchor="w").pack(fill="x", padx=(6, 10), pady=(22, 8))
+            else:
+                ctk.CTkFrame(body, height=22, fg_color="transparent").pack()
             box["now"] = ctk.CTkFrame(body, fg_color=COLOR_SIDEBAR, corner_radius=24)
             box["now"].pack(fill="x")
             ctk.CTkFrame(box["now"], height=8, fg_color="transparent").pack()
@@ -1769,6 +1761,24 @@ class App(ctk.CTk):
                 self._redraw_menu()
             return run
 
+        def go(sub):                                          # one step inside Settings, and back: the first page stays short
+            self._settings_sub = sub
+            self._fill_settings(body)
+            body._parent_canvas.yview_moveto(0)
+
+        sub = getattr(self, "_settings_sub", None)
+        if sub:
+            back = ctk.CTkButton(body, text="‹ " + t("back"), width=90, height=36, font=(UI, 14, "bold"), fg_color="transparent",
+                                 hover_color=COLOR_INPUT, text_color=COLOR_TEXT, anchor="w", command=lambda: go(None))
+            back.pack(anchor="w")
+            section(t("sec_data" if sub == "data" else "sec_reset"))
+            if sub == "data":
+                row("export", t("st_export"), t("st_export_sub"), self.export_vault)
+                row("import", t("st_import"), t("st_import_sub"), self.show_restore)
+            else:
+                row("reset", t("st_reset_set"), t("st_reset_set_sub"), self.reset_settings)
+                row("wipe", t("st_wipe"), t("st_wipe_sub"), self.wipe_all, color=COLOR_PRIMARY_TEXT)
+            return
         self._drive_card(body)
         section(t("sec_security"))
         row("lock", t("lock_now"), t("lock_now_sub"), lambda: (self.close_menu(), self.lock()), arrow=False)
@@ -1791,12 +1801,9 @@ class App(ctk.CTk):
         on = settings.get("news") is True
         row("bell", t("st_news"), t("st_news_on" if on else "st_news_off"), redraw(self.change_news), on)
         row("reset", t("st_news_now"), t("st_news_have", v=APP_VERSION), lambda: self.news_check(by_hand=True))
-        section(t("sec_data"))
-        row("export", t("st_export"), t("st_export_sub"), self.export_vault)
-        row("import", t("st_import"), t("st_import_sub"), self.show_restore)
-        section(t("sec_reset"))
-        row("reset", t("st_reset_set"), t("st_reset_set_sub"), self.reset_settings)
-        row("wipe", t("st_wipe"), t("st_wipe_sub"), self.wipe_all, color=COLOR_PRIMARY_TEXT)
+        section()
+        row("export", t("sec_data"), t("st_data_sub"), lambda: go("data"))
+        row("reset", t("sec_reset"), t("st_reset_sub"), lambda: go("reset"))
         if support.on():
             section(t("pay_section"))
             card = ctk.CTkFrame(box["now"], fg_color="transparent")

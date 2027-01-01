@@ -9,6 +9,7 @@ import { COLORS, PASTA, PASTA_NAMES, countUse, fills, leastUsed, ranking, uses }
 import { pastaSvg, ruotaSvg } from "./pasta.js";
 import { DriveError, DriveSync } from "./drive.js";
 import { sauceRise } from "./sauce.js";
+import { marea } from "./marea.js";
 import { ICONS } from "./icons.js";
 import * as eggs from "./eggs.js";
 
@@ -364,6 +365,7 @@ window.nssBack = () => {
   const d = [...document.querySelectorAll("dialog[open]")].pop();
   if (d) { if (d.dispatchEvent(new Event("cancel", { cancelable: true }))) d.close(); return true; }      // our windows answer by leaving
   if (goBack) { goBack(); return true; }
+  if (rerender === dataSettings || rerender === resetPage) { settingsScreen(); return true; }
   if (rerender === settingsScreen) { mainScreen(true); return true; }
   return false;
 };
@@ -465,12 +467,10 @@ function glide(el, frames, ms, more = {}) {
 }
 const onScreen = (r) => r.bottom > -100 && r.top < innerHeight + 100;
 
-/** The big logo: when it appears the tomato shield breathes once and a little steam rises from it. */
+/** The big logo. It stands still: it only shakes when the login is wrong. */
 function logoStage(size = 176) {
   const st = h("div", { class: "logo-stage", "aria-hidden": "true" });
   st.style.setProperty("--size", `${size}px`);
-  st.innerHTML = '<svg class="steam" viewBox="0 0 120 70"><path class="w w1" d="M38 66c-10-14 10-20 0-36s8-20 2-28"/>'
-    + '<path class="w w2" d="M60 66c-10-14 10-22 0-38s8-18 2-26"/><path class="w w3" d="M82 66c-10-14 10-20 0-36s8-20 2-28"/></svg>';
   st.append(h("img", { class: "app-logo", src: "icons/icon-512.png", alt: "", width: size, height: size }));
   return st;
 }
@@ -530,8 +530,7 @@ async function bioLogin() {
   }
   fails = 0;
   opened(v);
-  if (!ctx) await stageFx("unlocked", 650);
-  await afterLogin();
+  await (ctx ? afterLogin() : marea(afterLogin, { still: reducedMotion() }));
   if (!ctx) await offerUpgrade();
 }
 
@@ -850,6 +849,9 @@ async function login(recovery, pw, getCode, button, src = phoneVault()) {
   opened(v);
   const minWait = autofillCtx() ? 0 : COOK_MIN_MS;          // filling a website: straight on
   await new Promise((r) => setTimeout(r, Math.max(0, minWait - (Date.now() - started))));
+  if (!autofillCtx() && !restored && !recovery && !v.newCodes && !src.first) {      // nothing to say first: straight into the app
+    return marea(() => { hideCooking(); closeDialogs(); return afterLogin(); }, { still: reducedMotion() });
+  }
   hideCooking();
   closeDialogs();
   if (restored && !src.first) await info(t("restore_title"), restored);
@@ -1567,13 +1569,6 @@ function choose(title, options, current) {
 
 
 /** trailing: "chev" (opens something), "" (does it at once) or true / false for a switch. */
-/** "ON" or "OFF" in words, before the switch. */
-const onOff = (row, on) => {
-  const tail = h("span", { class: "st-tail" }, h("span", { class: `st-state${on ? " on" : ""}` }, on ? "ON" : "OFF"));
-  tail.append(row.lastElementChild);
-  row.append(tail);
-  return row;
-};
 function settingRow(icon, title, sub, onclick, trailing = "chev", cls = "") {
   const tail = trailing === "" ? null : trailing === "chev" ? h("span", { class: "st-chev", "aria-hidden": "true" }, "›")
     : h("span", { class: `switch${trailing ? " on" : ""}`, role: "switch", "aria-checked": String(!!trailing) });
@@ -1602,8 +1597,17 @@ function driveCard() {
 }
 
 const autofillStatus = () => { try { return native()?.autofillStatus?.() ?? "unsupported"; } catch { return "unsupported"; } };
-const chromeStatus = () => { try { return native()?.chromeStatus?.() ?? ""; } catch { return ""; } };
-const openChrome = () => { tripOut(); try { native().openChromeSettings(); } catch { /* nothing to do */ } };
+const browsers = () => { try { return JSON.parse(native()?.browsers?.() ?? "[]"); } catch { return []; } };
+
+/** Choose a browser, read what to do there, and go to its settings. */
+async function pickBrowser() {
+  const list = browsers(), state = { on: "br_uses", off: "br_not" };
+  const id = await choose(t("br_pick"), list.map((b) => [b.id, state[b.nss] ? `${b.name} · ${t(state[b.nss])}` : b.name]), null);
+  const b = list.find((x) => x.id === id);
+  if (!b || !(await confirmBox(b.name, t({ on: "br_text_on", off: "br_text_off" }[b.nss] ?? "br_text_other"), t("br_open", { name: b.name })))) return;
+  tripOut();
+  try { native().openBrowser(b.id); } catch { /* nothing to do */ }
+}
 let afAsked = false;                                         // the person has just gone to Android to choose NSS
 
 /** On or off, Android's own screen opens: the choice is made there. Back in NSS the row says how it went. */
@@ -1620,9 +1624,26 @@ window.nssResumed = async () => {
   afAsked = false;
   if (!document.querySelector("dialog[open]")) settingsScreen();
   if (!asked) return;
-  const on = autofillStatus() === "on";                      // Chrome has a switch of its own: it follows
-  if (chromeStatus() === (on ? "off" : "on") && await confirmBox(t(on ? "chrome_on_title" : "chrome_off_title"), t(on ? "chrome_on_text" : "chrome_off_text"), t("chrome_go"))) openChrome();
+  const on = autofillStatus() === "on";                      // a browser may have a switch of its own: it follows
+  if (browsers().some((b) => b.nss === (on ? "off" : "on")) && await confirmBox(t(on ? "br_next" : "br_back"), t(on ? "br_next_text" : "br_back_text"), t("br_pick"))) await pickBrowser();
 };
+
+/** A page one step inside Settings, so that the first page stays short. */
+function subPage(here, title, rows) {
+  if (!vault) return loginScreen();
+  const first = rerender !== here;
+  rerender = here;
+  page("settings", h("main", { class: "prefs" }, btn("‹ " + t("back"), "link st-back", settingsScreen), h("section", { class: "st-sec" }, h("h3", {}, title), ...rows)));
+  if (first) scrollTo(0, 0);
+}
+const dataSettings = () => subPage(dataSettings, t("sec_data"), [
+  settingRow("export", t("st_export"), t("st_export_sub"), exportVault),
+  settingRow("import", t("st_import"), t("st_import_sub"), () => helpWindow("restore")),
+]);
+const resetPage = () => subPage(resetPage, t("sec_reset"), [
+  settingRow("reset", t("st_reset_set"), t("st_reset_set_sub"), resetSettings),
+  settingRow("wipe", t("st_wipe"), t("st_wipe_sub"), wipeAll, "chev", "remove"),
+]);
 
 function settingsScreen() {
   if (!vault) return loginScreen();
@@ -1651,8 +1672,8 @@ function settingsScreen() {
   ];
   const sections = [
     [t("sec_security"), security],
-    af === "on" || af === "off" ? [t("sec_autofill"), [onOff(settingRow("autofill", t("st_af"), t(af === "on" ? "st_af_on" : "st_af_off"), later(autofillSwitch), af === "on"), af === "on"),
-      chromeStatus() ? onOff(settingRow("search", t("st_chrome"), t(chromeStatus() === "on" ? (af === "on" ? "st_chrome_on" : "st_chrome_left") : "st_chrome_off"), openChrome, chromeStatus() === "on"), chromeStatus() === "on") : null]] : null,
+    af === "on" || af === "off" ? [t("sec_autofill"), [settingRow("autofill", t("st_af"), t(af === "on" ? "st_af_on" : "st_af_off"), later(autofillSwitch), af === "on"),
+      browsers().length ? settingRow("browser", t("st_browser"), t("st_browser_sub"), later(pickBrowser)) : null]] : null,
     [t("sec_look"), [
       settingRow("language", t("st_lang"), LANGS[getLang()], later(async () => {
         const v = await choose(t("st_lang"), Object.entries(LANGS), getLang());
@@ -1671,17 +1692,13 @@ function settingsScreen() {
       }), kept(NEWS_KEY) === "on"),
       settingRow("reset", t("st_news_now"), t("st_news_have", { v: APP_VERSION }), () => newsCheck(true)),
     ]] : null,
-    [t("sec_data"), [
-      settingRow("export", t("st_export"), t("st_export_sub"), exportVault),
-      settingRow("import", t("st_import"), t("st_import_sub"), () => helpWindow("restore")),
-    ]],
-    [t("sec_reset"), [
-      settingRow("reset", t("st_reset_set"), t("st_reset_set_sub"), later(resetSettings)),
-      settingRow("wipe", t("st_wipe"), t("st_wipe_sub"), wipeAll, "chev", "remove"),
+    ["", [
+      settingRow("export", t("sec_data"), t("st_data_sub"), dataSettings),
+      settingRow("reset", t("sec_reset"), t("st_reset_sub"), resetPage),
     ]],
   ].filter(Boolean);
   page("settings", h("main", { class: "prefs" }, canDrive() ? driveCard() : null,
-    ...sections.map(([title, rows]) => h("section", { class: "st-sec" }, h("h3", {}, title), ...rows.filter(Boolean))),
+    ...sections.map(([title, rows]) => h("section", { class: "st-sec" }, title ? h("h3", {}, title) : null, ...rows.filter(Boolean))),
     canPay() ? h("section", { class: "st-sec" }, h("h3", {}, t("pay_section")), h("div", { class: "pay-card" }, h("p", {}, t("pay_free")), payButton())) : null,
     h("p", { class: "st-foot" }, `NSS · Nonna's Secret Sauce · ${APP_VERSION}`)));
   if (first) scrollTo(0, 0);

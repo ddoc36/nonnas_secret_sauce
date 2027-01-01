@@ -118,13 +118,20 @@ export const STRINGS = {
     st_bio_on: "On: your fingerprint opens NSS", st_bio_off: "Off", st_bio_none: "No fingerprint saved on this phone",
     st_auth: "Authenticator", st_auth_sub: "Link a new Authenticator app", st_af: "Autofill service",
     st_af_on: "NSS fills in and saves logins. Tap to change it in Android", st_af_off: "Tap to choose NSS in Android",
-    st_chrome: "Chrome", st_chrome_on: "Chrome uses NSS. Tap to change it", st_chrome_off: "Chrome uses Google's passwords. Tap to change it",
-    st_chrome_left: "Chrome still looks for NSS. Tap to go back to Google's passwords",
 
 
-    chrome_on_title: "One more step for Chrome", chrome_on_text: "Chrome has a switch of its own. Choose \"Autofill using another service\", then restart Chrome. Other browsers are ready.",
-    chrome_off_title: "Chrome too?", chrome_off_text: "Chrome is still set to use another service. Choose \"Autofill with Google\" to have Google's passwords back.",
-    chrome_go: "Open Chrome's settings", st_lang: "Language",
+
+
+
+
+ st_browser: "Browser", st_browser_sub: "Choose the browser where you use NSS", br_pick: "Choose the browser", br_uses: "uses NSS", br_not: "does not use NSS yet",
+    br_text_off: "In the browser's settings choose \"Autofill using another service\", then restart it.",
+    br_text_on: "This browser already uses NSS. To change it, open its autofill settings.",
+    br_text_other: "In the browser's settings turn off saving passwords and, if there is the choice, use another autofill service.",
+    br_open: "Open {name}", br_next: "One more step: your browser", br_next_text: "Some browsers have a switch of their own. Choose your browser and let it use NSS.",
+    br_back: "Your browser too?", br_back_text: "A browser is still set to use another service. Choose it to change that.",
+    st_data_sub: "Export or restore your vault", st_reset_sub: "Reset the settings or delete everything",
+    st_lang: "Language",
     st_export: "Export vault", st_export_sub: "Save a backup copy (vault.json)", st_import: "Import vault", st_import_sub: "Replace this vault with a backup",
     cook_title: "Stirring the sauce…", tip_label: "Nonna's tip",
     tip_1: "A long passphrase of four or five random words beats a short, complicated password.",
@@ -437,13 +444,20 @@ export const STRINGS = {
     st_bio_on: "Attivo: la tua impronta apre NSS", st_bio_off: "Disattivo", st_bio_none: "Nessuna impronta salvata sul telefono",
     st_auth: "Authenticator", st_auth_sub: "Collega una nuova app Authenticator", st_af: "Servizio di compilazione",
     st_af_on: "NSS compila e salva gli accessi. Tocca per cambiare in Android", st_af_off: "Tocca per scegliere NSS in Android",
-    st_chrome: "Chrome", st_chrome_on: "Chrome usa NSS. Tocca per cambiare", st_chrome_off: "Chrome usa le password di Google. Tocca per cambiare",
-    st_chrome_left: "Chrome cerca ancora NSS. Tocca per tornare alle password di Google",
 
 
-    chrome_on_title: "Un ultimo passo per Chrome", chrome_on_text: "Chrome ha un suo interruttore. Scegli \"Usa un altro servizio di compilazione automatica\", poi riavvia Chrome. Gli altri browser sono già pronti.",
-    chrome_off_title: "Anche in Chrome?", chrome_off_text: "Chrome è ancora impostato per usare un altro servizio. Scegli \"Usa Compilazione automatica Google\" per riavere le password di Google.",
-    chrome_go: "Apri impostazioni di Chrome", st_lang: "Lingua",
+
+
+
+
+ st_browser: "Browser", st_browser_sub: "Scegli il browser in cui usare NSS", br_pick: "Scegli il browser", br_uses: "usa NSS", br_not: "non usa ancora NSS",
+    br_text_off: "Nelle impostazioni del browser scegli \"Usa un altro servizio di compilazione automatica\", poi riavvialo.",
+    br_text_on: "Questo browser usa già NSS. Per cambiare, apri le sue impostazioni di compilazione.",
+    br_text_other: "Nelle impostazioni del browser spegni il salvataggio delle password e, se c'è la scelta, usa un altro servizio di compilazione.",
+    br_open: "Apri {name}", br_next: "Un altro passo: il browser", br_next_text: "Alcuni browser hanno un loro interruttore. Scegli il tuo browser e fagli usare NSS.",
+    br_back: "Anche nel browser?", br_back_text: "Un browser è ancora impostato per usare un altro servizio. Sceglilo per cambiarlo.",
+    st_data_sub: "Esporta o ripristina il vault", st_reset_sub: "Ripristina le impostazioni o elimina tutto",
+    st_lang: "Lingua",
     st_export: "Esporta vault", st_export_sub: "Salva una copia di backup (vault.json)", st_import: "Importa vault", st_import_sub: "Sostituisci questo vault con un backup",
     cook_title: "Mescolo il sugo…", tip_label: "Il consiglio della nonna",
     tip_1: "Una frase lunga di quattro o cinque parole casuali vale più di una password corta e complicata.",
