@@ -119,6 +119,11 @@ async function fromExtension(msg, tab) {
     }
     case "add": return u ? ask({ op: "add", token: await token(), host: u.hostname }) : { ok: false, error: "only_https" };
     case "show": return ask({ op: "show" });
+    case "theme": {                                                                 // what NSS looks like now; closed NSS: as last time
+      const r = await ask({ op: "theme" });
+      if (r.ok && r.theme) await chrome.storage.local.set({ theme: r.theme });
+      return { ok: true, theme: (await chrome.storage.local.get("theme")).theme ?? "dark" };
+    }
     case "size": case "close": tell({ op: msg.op, height: msg.height }); return { ok: true };
   }
   return { ok: false, error: "unexpected" };

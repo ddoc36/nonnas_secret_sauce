@@ -3,6 +3,8 @@
 @font-face { font-family: Onest; font-weight: 400 700; src: url("onest.woff2") format("woff2"); }
 :root { color-scheme: light dark; --red: #C83722; --red-hi: #AC2F1D; --red-text: #FF8D78; --err: #FF9A8A; --bg: #000000; --card: #161616; --input: #262626; --text: #F4F4F2; --text2: #C4C4C0; --line: #3A3A38; }
 main, header { color-scheme: dark; }
+:root.light { --red-text: #B02E1B; --err: #B02E1B; --bg: #FAF5EF; --card: #FFFFFF; --input: #F0E9E1; --text: #1D1A18; --text2: #5F5751; --line: #DDD2C5; }
+:root.light main, :root.light header { color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--text); font: 14px/1.45 Onest, system-ui, "Segoe UI", Roboto, sans-serif; }
 h1 { margin: 0; font-size: 19px; line-height: 1.25; }
