@@ -78,10 +78,7 @@
   "message": "The browser does not allow filling this page."
  },
  "save_title": {
-  "message": "Save this login?"
- },
- "save_question": {
-  "message": "NSS will suggest it next time on $1."
+  "message": "Save this login in NSS?"
  },
  "update_title": {
   "message": "Update the password?"
@@ -102,7 +99,7 @@
   "message": "Saved in NSS"
  },
  "save_locked": {
-  "message": "Unlock NSS, then press Save again."
+  "message": "Unlock NSS, then try again."
  },
  "again": {
   "message": "Click again. If nothing happens, this page is covering NSS: use the NSS button at the top of the browser."
@@ -112,5 +109,23 @@
  },
  "fill": {
   "message": "Fill in"
+ },
+ "user_name": {
+  "message": "User name"
+ },
+ "password": {
+  "message": "Password"
+ },
+ "edit_user": {
+  "message": "Correct the user name"
+ },
+ "show_password": {
+  "message": "Show the password"
+ },
+ "hide_password": {
+  "message": "Hide the password"
+ },
+ "update": {
+  "message": "Update"
  }
 }

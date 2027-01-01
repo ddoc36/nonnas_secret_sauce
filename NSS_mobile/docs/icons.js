@@ -37,6 +37,8 @@ export const ICONS = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   pantry: '<rect x="4" y="3.5" width="16" height="17" rx="2.4"/><path d="M4 9.2h16M4 14.8h16M8 6.4v.1M12 6.4v.1M9 12v.1M15 12v.1M8 17.7v.1M13 17.7v.1"/>',
   // drawn on a grid of 84: copy and print (recovery codes), finger and glance (the last question of the first run)
+  // correct a name
+  pencil: '<path d="M4 20l1-4.5L16 4.5a2 2 0 0 1 3 0l.5.5a2 2 0 0 1 0 3L8.5 19 4 20ZM14.5 6l3.5 3.5"/>',
   // show and hide a password
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
   eye_off: '<path d="M9.9 5.7A9 9 0 0 1 12 5.5C18 5.5 21.5 12 21.5 12A16 16 0 0 1 18.8 15.4M6.3 7.3A15.5 15.5 0 0 0 2.5 12S6 18.5 12 18.5A9 9 0 0 0 16.6 17.2M9.9 9.9A3 3 0 0 0 14.1 14.1M4 4L20 20"/>',

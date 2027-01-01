@@ -57,4 +57,21 @@ button.account:hover, button.account:focus-visible { background: var(--input); }
 .suggest header .x { margin: -4px -8px -4px auto; min-height: 32px; width: 32px; padding: 0; background: none; color: var(--text2); font-size: 19px; font-weight: 400; }
 .suggest .accounts { margin: -4px -8px -8px; max-height: 240px; overflow-y: auto; }
 .row { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* "save this login?": after a login that worked */
+.suggest header.big { gap: 10px; align-items: flex-start; padding-top: 6px; }
+.suggest header.big div { flex: 1; min-width: 0; }
+.suggest header.big h1 { color: var(--text); font-size: 17px; }
+.suggest header.big p { font-weight: 400; }
+.line { display: flex; align-items: center; min-height: 56px; padding: 0 4px 0 12px; border-radius: 14px; background: var(--input); }
+.line:focus-within { outline: 2px solid var(--line); }
+.line label { flex: 1; min-width: 0; }
+.line small { display: block; color: var(--text2); font-size: 12px; line-height: 16px; }
+.line input { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: 600 15px/22px Onest, system-ui, sans-serif; text-overflow: ellipsis; }
+.line input:not(:read-only) { box-shadow: 0 1px 0 var(--red-text); }
+button.tool { flex: none; display: grid; place-items: center; width: 44px; padding: 0; background: none; color: var(--text2); }
+button.tool:hover { background: var(--line); }
+.tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.row.two { display: grid; grid-template-columns: 1fr 1.2fr; }
+.row.two button { padding: 0 8px; }
 @media (prefers-reduced-motion: no-preference) { button, .go { transition: background-color .15s; } }

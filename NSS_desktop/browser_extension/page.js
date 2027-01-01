@@ -72,10 +72,12 @@
     sent = key;
     say({ op: "typed", ...v }).then(() => v.pass && offer());
   }
-  async function offer(times = 6) {
+  // gone: seen without a login box twice in a row, a second apart, or a site that hides the form while it thinks would look like a success
+  async function offer(times = 20, gone = 0) {
     if (saving) return;
-    if (!nssFields.hasPassword()) { if (await say({ op: "saved?" }) === "save") open(null, "suggest.html#save"); return; }
-    if (times) setTimeout(offer, 1000, times - 1);                    // still there: the site is thinking, or the login was wrong
+    gone = nssFields.hasPassword() ? 0 : gone + 1;
+    if (gone > 1) { if (await say({ op: "saved?" }) === "save" && !saving) open(null, "suggest.html#save"); return; }
+    if (times) setTimeout(offer, 1000, times - 1, gone);              // still there: the site is thinking, or the login was wrong
   }
 
   const current = () => { let e = document.activeElement; while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement; return e; };
@@ -111,11 +113,11 @@
 
   chrome.runtime.onMessage.addListener((m, sender) => {               // only the extension itself can send these
     if (sender.id !== chrome.runtime.id || !host) return;
-    if (m.op === "size") { host.style.height = `${Math.min(Math.max(Number(m.height) || 0, 40), 320)}px`; place(); }
+    if (m.op === "size") { host.style.height = `${Math.min(Math.max(Number(m.height) || 0, 40), 400)}px`; place(); }
     else if (m.op === "close") { if (m.height === -1) dismissed = true; const f = box; close(); if (dismissed) f?.focus(); }
   });
 
-  offer(0);
+  offer(3);                                                           // the page after a login
   auto();
   consider(current());                                                // the box may already be in use when the page opens
 })();

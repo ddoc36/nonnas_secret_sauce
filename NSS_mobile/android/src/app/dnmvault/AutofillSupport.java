@@ -121,8 +121,22 @@ final class AutofillSupport {
                 || v == (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)) return true;
         if ("password".equals(htmlType(n))) return true;
         String[] hints = n.getAutofillHints();
-        if (hints != null) for (String h : hints) if (h != null && h.toLowerCase(Locale.ROOT).contains("password")) return true;
+        if (hints != null) for (String h : hints) if (h != null && h.toLowerCase(Locale.ROOT).contains("password")) return !isNamed(n);
         return false;
+    }
+
+    /**
+     * Some websites write autocomplete="new-password" on the box of the email, only to stop the suggestions. Taken for a password, it would make
+     * Android ask to save as soon as the email is typed. A password made visible by the website's own eye is a text box too: it stays a password.
+     */
+    private static boolean isNamed(AssistStructure.ViewNode n) {
+        String type = htmlType(n);
+        if (type != null && type.matches("email|tel|number|search")) return true;
+        android.view.ViewStructure.HtmlInfo h = n.getHtmlInfo();
+        if (h != null && h.getAttributes() != null) for (android.util.Pair<String, String> a : h.getAttributes()) {
+            if (a.first != null && a.second != null && a.first.toLowerCase(Locale.ROOT).matches("name|id") && a.second.toLowerCase(Locale.ROOT).matches(".*(pass|pwd).*")) return false;
+        }
+        return isUserName(n);
     }
 
     /** A box for the name or the email, on a page without a password. A search box or a comment does not count. */
@@ -213,16 +227,21 @@ final class AutofillSupport {
         return true;
     }
 
-    /** A page with only the name: nothing to fill in or to ask, but Android keeps the name for the page with the password. */
+    /**
+     * A page with only the name: nothing to fill in or to ask, but Android keeps the name for the page with the password.
+     * The flag already tells Android not to ask here; the check that never passes makes it certain, whatever the maker of the phone changed.
+     */
     static FillResponse nameOnly(Page p) {
         if (Build.VERSION.SDK_INT < 29) return null;
         return new FillResponse.Builder().setSaveInfo(new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, new AutofillId[]{p.userId})
-                .setFlags(SaveInfo.FLAG_DELAY_SAVE).build()).build();
+                .setFlags(SaveInfo.FLAG_DELAY_SAVE)
+                .setValidator(new android.service.autofill.RegexValidator(p.userId, Pattern.compile("(?!)"))).build()).build();
     }
 
     private static SaveInfo saveInfo(Page p) {
         SaveInfo.Builder sb = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[]{p.passId});
         if (p.userId != null) sb.setOptionalIds(new AutofillId[]{p.userId});
+        sb.setDescription(p.domain);                         // under "Save to NSS?", so it is clear which login it is
         sb.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE);
         return sb.build();
     }

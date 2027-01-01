@@ -512,7 +512,7 @@ function bioError(r, quick = bioMode() === "quick") {
 async function bioLogin() {
   if (bioWaiting) return;
   const ctx = autofillCtx();
-  const sub = ctx?.domain ? t("bio_sub_fill", { d: normHost(ctx.domain) }) : t(bioMode() === "quick" ? "quick_sub" : "bio_sub");
+  const sub = ctx?.domain ? t(ctx.mode === "save" ? "af_save_for" : "bio_sub_fill", { d: normHost(ctx.domain) }) : t(bioMode() === "quick" ? "quick_sub" : "bio_sub");
   const r = await bioAsk("bioUnlock", t("bio_title"), sub, t("bio_use_pw"));
   if (!r.ok) {
     if (r.error === "interrupted") return;                   // Android closed it (the app went to the background): asked again on return
@@ -642,7 +642,28 @@ document.addEventListener("visibilitychange", () => {     // back in the app: th
   if (!document.hidden && rerender === bioGate && !vault) setTimeout(() => { if (!document.hidden && rerender === bioGate) bioLogin(); }, 250);
 });
 
+/** The login that Android handed over after "Save", or null. */
+function pendingLogin() {
+  try { const s = native()?.pendingSave?.(), p = s ? JSON.parse(s) : null; return p && normHost(p.domain) ? p : null; } catch { return null; }
+}
+let saveDraft = null;                        // the login confirmed on the card: stored as soon as NSS is unlocked
+
+/** Android has just asked "Save?": NSS's card over the website. What will be saved is on it, and one tap unlocks and saves. */
+function saveCard(p) {
+  rerender = () => saveCard({ ...p, user: user.value });
+  const user = input(t("username"), "text", { value: cleanUser(p.user) || null, readonly: !!cleanUser(p.user), maxlength: 300 });
+  const pass = input(t("password"), "password", { value: p.pass, readonly: true });
+  const edit = setIcon(h("button", { type: "button", class: "eye", onclick: () => { user.readOnly = false; user.focus(); user.select(); } }), "pencil", t("edit_user"));
+  mount(h("div", { class: "center login" }, overHead(t("save_card_title"), normHost(p.domain)),
+    h("div", { class: "stack" },
+      h("label", { class: "field" }, t("username"), h("div", { class: "pwwrap" }, user, edit)),
+      h("label", { class: "field" }, t("password"), withEye(pass)),
+      btn(t(bioMode() === "strong" ? "save_finger" : "save_unlock"), "primary big", () => { saveDraft = { ...p, user: user.value }; loginScreen(); }),
+      btn(t("dont_save"), "link", () => { try { native()?.clearPendingSave?.(); } catch { /* nothing to do */ } leaveOverlay(); }))));
+}
+
 function loginScreen() {
+  if (!saveDraft && autofillCtx()?.mode === "save") { const p = pendingLogin(); if (p) return saveCard(p); }
   if (!pwMode && bioMode()) return bioGate();
   rerender = loginScreen;
   const pw = input(t("master_pw"), "password");
@@ -1458,8 +1479,8 @@ const overHead = (title, sub) => h("div", { class: "over-head" }, h("img", { src
 
 /** A login the phone saw being typed on a website: one tap stores it (or updates the password of the same login). */
 async function offerPendingSave(closeAfter) {
-  let p = null;
-  try { const s = native()?.pendingSave?.(); p = s ? JSON.parse(s) : null; } catch { p = null; }
+  const p = saveDraft ?? pendingLogin();
+  saveDraft = null;
   const finish = async (saved = false) => {
     try { native()?.clearPendingSave?.(); } catch { /* nothing to do */ }
     if (saved && closeAfter && driveAccount()) {             // this window is about to close: first the other devices get the login
@@ -1482,7 +1503,7 @@ async function offerPendingSave(closeAfter) {
     }
     return finish(saved);
   }
-  const choice = closeAfter ? "save" : await dialog((d, done) => d.append(sheet(        // closeAfter: "Save" was just pressed in Android's own window
+  const choice = closeAfter ? "save" : await dialog((d, done) => d.append(sheet(        // closeAfter: confirmed a moment ago on the card
     h("h2", {}, t("save_offer_title")), h("p", {}, t("save_offer_text", { d: domain, u: p.user || "-" })),
     btn(t("save_yes"), "primary big", () => done("save")), btn(t("save_edit"), "outline big", () => done("edit")),
     btn(t("dont_save"), "link", () => done(null)))));

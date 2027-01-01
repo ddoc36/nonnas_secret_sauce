@@ -78,10 +78,7 @@
   "message": "Il browser non permette di compilare questa pagina."
  },
  "save_title": {
-  "message": "Salvare questo accesso?"
- },
- "save_question": {
-  "message": "La prossima volta NSS lo suggerisce su $1."
+  "message": "Salvare l'accesso in NSS?"
  },
  "update_title": {
   "message": "Aggiornare la password?"
@@ -102,7 +99,7 @@
   "message": "Salvato in NSS"
  },
  "save_locked": {
-  "message": "Sblocca NSS, poi premi di nuovo Salva."
+  "message": "Sblocca NSS, poi riprova."
  },
  "again": {
   "message": "Clicca di nuovo. Se non succede nulla, la pagina sta coprendo NSS: usa il pulsante NSS in alto nel browser."
@@ -112,5 +109,23 @@
  },
  "fill": {
   "message": "Compila"
+ },
+ "user_name": {
+  "message": "Nome utente"
+ },
+ "password": {
+  "message": "Password"
+ },
+ "edit_user": {
+  "message": "Correggi il nome utente"
+ },
+ "show_password": {
+  "message": "Mostra la password"
+ },
+ "hide_password": {
+  "message": "Nascondi la password"
+ },
+ "update": {
+  "message": "Aggiorna"
  }
 }
