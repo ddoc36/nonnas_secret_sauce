@@ -143,7 +143,6 @@ select.lang { position: absolute; top: 12px; right: 12px; width: 130px; height: 
 
 .logo-stage .app-logo { width: 100%; height: 100%; display: block; }
 .logo-stage.shake .app-logo { animation: shake .55s cubic-bezier(.36, .07, .19, .97); }
-@keyframes breathe { 0%, 100% { transform: translateY(0) scale(1); } 50% { transform: translateY(-4px) scale(1.025); } }
 @keyframes shake { 10%, 90% { transform: translateX(-2px) rotate(-1deg); } 20%, 80% { transform: translateX(5px) rotate(2deg); }
   30%, 50%, 70% { transform: translateX(-9px) rotate(-3deg); } 40%, 60% { transform: translateX(9px) rotate(3deg); } }
 
@@ -172,7 +171,7 @@ button:active:not(:disabled) { transform: scale(.97); }
 .or { display: flex; align-items: center; gap: 10px; width: min(340px, 100%); color: var(--text2); font-size: 12px; }
 .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 
-.logo-img.bob { width: 120px; height: 120px; animation: breathe 3.5s ease-in-out infinite; }
+.logo-img.bob { width: 120px; height: 120px; }
 /* --- windows and the notice at the bottom --- */
 dialog[open] { animation: dlg .28s cubic-bezier(.2, .9, .3, 1.2); }
 dialog[open]::backdrop { animation: fade .25s ease-out; }
@@ -204,6 +203,7 @@ dialog[open]::backdrop { animation: fade .25s ease-out; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transition: transform .22s cubic-bezier(.2, .9, .3, 1.3); }
 .st-back { align-self: flex-start; }
+.br-name { display: flex; align-items: center; gap: 12px; } .br-name img { width: 32px; height: 32px; }
 .switch.on { background: var(--primary); } .switch.on::after { transform: translateX(20px); background: var(--on-primary); }
 .radios { display: flex; flex-direction: column; width: 100%; }
 .radio-row { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 52px; padding: 0 8px; background: none; text-align: left; font-weight: 500; font-size: 15px; }

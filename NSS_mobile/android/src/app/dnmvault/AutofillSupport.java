@@ -298,7 +298,7 @@ final class AutofillSupport {
     private static final String[] KNOWN_BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "org.mozilla.focus", "com.microsoft.emmx",
             "com.opera.browser", "com.sec.android.app.sbrowser", "com.duckduckgo.mobile.android", "com.vivaldi.browser", "com.kiwibrowser.browser"};
 
-    /** The browsers on this phone: [{"id", "name", "nss": "on", "off" or ""}]. */
+    /** The browsers on this phone: [{"id", "name", "icon": a small PNG, "nss": "on", "off" or ""}]. */
     static String browsers(Context c) {
         android.content.pm.PackageManager pm = c.getPackageManager();
         org.json.JSONArray list = new org.json.JSONArray();
@@ -314,10 +314,26 @@ final class AutofillSupport {
             for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(web, android.content.pm.PackageManager.MATCH_ALL)) {
                 String id = r.activityInfo.packageName;
                 if (id.equals(c.getPackageName()) || !real.contains(id) || !seen.add(id)) continue;
-                list.put(new org.json.JSONObject().put("id", id).put("name", String.valueOf(r.activityInfo.applicationInfo.loadLabel(pm))).put("nss", browserUses(c, id)));
+                list.put(new org.json.JSONObject().put("id", id).put("name", String.valueOf(r.activityInfo.applicationInfo.loadLabel(pm))).put("icon", iconOf(r.activityInfo.applicationInfo, pm)).put("nss", browserUses(c, id)));
             }
         } catch (Throwable t) { /* the list stays as it is */ }
         return list.toString();
+    }
+
+    /** The icon of an app as the phone shows it, as a data URL; "" if it cannot be drawn. */
+    private static String iconOf(android.content.pm.ApplicationInfo app, android.content.pm.PackageManager pm) {
+        try {
+            android.graphics.drawable.Drawable d = app.loadIcon(pm);
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, 96, 96);
+            d.draw(new android.graphics.Canvas(b));
+            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+            b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png);
+            b.recycle();
+            return "data:image/png;base64," + android.util.Base64.encodeToString(png.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return "";
+        }
     }
 
     /** Chrome and some browsers made from it have a switch of their own: "on" if they ask the phone's service (NSS), "off" if not, "" if unknown. */
@@ -338,9 +354,9 @@ final class AutofillSupport {
     /** Opens the settings of a browser; the browser itself if it has no way to them. */
     static void openBrowser(Context c, String id) {
         Intent settings = new Intent("android.intent.action.APPLICATION_PREFERENCES").addCategory(Intent.CATEGORY_DEFAULT)
-                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(id);
+                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);   // in the browser's own window: NSS stays NSS
         try { c.startActivity(settings); return; } catch (Throwable ignored) { }
-        try { c.startActivity(new Intent("android.intent.action.APPLICATION_PREFERENCES").setPackage(id)); return; } catch (Throwable ignored) { }
+        try { c.startActivity(new Intent("android.intent.action.APPLICATION_PREFERENCES").setPackage(id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Throwable ignored) { }
         try { c.startActivity(c.getPackageManager().getLaunchIntentForPackage(id)); } catch (Throwable ignored) { }
     }
 

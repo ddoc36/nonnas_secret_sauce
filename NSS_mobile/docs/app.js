@@ -1601,8 +1601,9 @@ const browsers = () => { try { return JSON.parse(native()?.browsers?.() ?? "[]")
 
 /** Choose a browser, read what to do there, and go to its settings. */
 async function pickBrowser() {
-  const list = browsers(), state = { on: "br_uses", off: "br_not" };
-  const id = await choose(t("br_pick"), list.map((b) => [b.id, state[b.nss] ? `${b.name} · ${t(state[b.nss])}` : b.name]), null);
+  const list = browsers();
+  const label = (b) => h("span", { class: "br-name" }, b.icon ? h("img", { src: b.icon, alt: "", width: 32, height: 32 }) : null, b.name);
+  const id = await choose(t("br_pick"), list.map((b) => [b.id, label(b)]), null);
   const b = list.find((x) => x.id === id);
   if (!b || !(await confirmBox(b.name, t({ on: "br_text_on", off: "br_text_off" }[b.nss] ?? "br_text_other"), t("br_open", { name: b.name })))) return;
   tripOut();

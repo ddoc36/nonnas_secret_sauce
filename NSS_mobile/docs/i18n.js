@@ -124,7 +124,7 @@ export const STRINGS = {
 
 
 
- st_browser: "Browser", st_browser_sub: "Choose the browser where you use NSS", br_pick: "Choose the browser", br_uses: "uses NSS", br_not: "does not use NSS yet",
+ st_browser: "Browser", st_browser_sub: "Choose the browser where you use NSS", br_pick: "Choose the browser",
     br_text_off: "In the browser's settings choose \"Autofill using another service\", then restart it.",
     br_text_on: "This browser already uses NSS. To change it, open its autofill settings.",
     br_text_other: "In the browser's settings turn off saving passwords and, if there is the choice, use another autofill service.",
@@ -450,7 +450,7 @@ export const STRINGS = {
 
 
 
- st_browser: "Browser", st_browser_sub: "Scegli il browser in cui usare NSS", br_pick: "Scegli il browser", br_uses: "usa NSS", br_not: "non usa ancora NSS",
+ st_browser: "Browser", st_browser_sub: "Scegli il browser in cui usare NSS", br_pick: "Scegli il browser",
     br_text_off: "Nelle impostazioni del browser scegli \"Usa un altro servizio di compilazione automatica\", poi riavvialo.",
     br_text_on: "Questo browser usa già NSS. Per cambiare, apri le sue impostazioni di compilazione.",
     br_text_other: "Nelle impostazioni del browser spegni il salvataggio delle password e, se c'è la scelta, usa un altro servizio di compilazione.",
