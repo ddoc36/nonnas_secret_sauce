@@ -3,6 +3,8 @@
 @font-face { font-family: Onest; font-weight: 400 700; src: url("onest.woff2") format("woff2"); }
 :root { color-scheme: light dark; --red: #C83722; --red-hi: #AC2F1D; --red-text: #FF8D78; --err: #FF9A8A; --bg: #000000; --card: #161616; --input: #262626; --text: #F4F4F2; --text2: #C4C4C0; --line: #3A3A38; }
 main, header { color-scheme: dark; }
+:root.light { --red-text: #B02E1B; --err: #B02E1B; --bg: #FAF5EF; --card: #FFFFFF; --input: #F0E9E1; --text: #1D1A18; --text2: #5F5751; --line: #DDD2C5; }
+:root.light main, :root.light header { color-scheme: light; }
 * { box-sizing: border-box; }
 body { margin: 0; color: var(--text); font: 14px/1.45 Onest, system-ui, "Segoe UI", Roboto, sans-serif; }
 h1 { margin: 0; font-size: 19px; line-height: 1.25; }
@@ -57,4 +59,21 @@ button.account:hover, button.account:focus-visible { background: var(--input); }
 .suggest header .x { margin: -4px -8px -4px auto; min-height: 32px; width: 32px; padding: 0; background: none; color: var(--text2); font-size: 19px; font-weight: 400; }
 .suggest .accounts { margin: -4px -8px -8px; max-height: 240px; overflow-y: auto; }
 .row { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* "save this login?": after a login that worked */
+.suggest header.big { gap: 10px; align-items: flex-start; padding-top: 6px; }
+.suggest header.big div { flex: 1; min-width: 0; }
+.suggest header.big h1 { color: var(--text); font-size: 17px; }
+.suggest header.big p { font-weight: 400; }
+.line { display: flex; align-items: center; min-height: 56px; padding: 0 4px 0 12px; border-radius: 14px; background: var(--input); }
+.line:focus-within { outline: 2px solid var(--line); }
+.line label { flex: 1; min-width: 0; }
+.line small { display: block; color: var(--text2); font-size: 12px; line-height: 16px; }
+.line input { width: 100%; padding: 0; border: 0; outline: 0; background: none; color: var(--text); font: 600 15px/22px Onest, system-ui, sans-serif; text-overflow: ellipsis; }
+.line input:not(:read-only) { box-shadow: 0 1px 0 var(--red-text); }
+button.tool { flex: none; display: grid; place-items: center; width: 44px; padding: 0; background: none; color: var(--text2); }
+button.tool:hover { background: var(--line); }
+.tool svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.row.two { display: grid; grid-template-columns: 1fr 1.2fr; }
+.row.two button { padding: 0 8px; }
 @media (prefers-reduced-motion: no-preference) { button, .go { transition: background-color .15s; } }

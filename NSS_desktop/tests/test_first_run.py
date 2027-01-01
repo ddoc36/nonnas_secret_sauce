@@ -1,5 +1,5 @@
 """GUI test of the first run: a new vault, or the one of another device (from a file or from the pretend Google of fake_google.py)."""
-import os, sys, tempfile, time
+import gc, os, sys, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 tmp = Path(tempfile.mkdtemp()); os.environ["NSS_VAULT_FILE"] = str(tmp / "a" / "vault.json"); os.environ["NSS_LANG"] = "en"
@@ -9,6 +9,7 @@ from PIL import ImageGrab
 import drive_sync, gdrive, i18n, main, news, printer, settings, support, vault as vt
 from fake_google import Google
 
+gc.disable()          # without mainloop(), a font that is cleaned up in the thread of Google Drive makes it wait 1 s each time
 main.COOK_MIN_SECONDS = 0.2; drive_sync.FAST = drive_sync.SLOW = 0.3
 SHOTS = os.environ.get("NSS_SHOTS")
 msgs, picked, printed = [], [], []

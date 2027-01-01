@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/8430d6cd-8997-4234-8240-b105865124c6
 In NSS ogni account ha il suo formato di pasta: lo tocchi e sei dentro. Quelli che usi di più hanno un posto più grande.
 
 - **Compila i tuoi accessi** nel browser del telefono e del computer.
-- **Salva quelli nuovi.** Accedi a un sito nuovo e ti chiede: **Salva** o **Non salvare**.
+- **Salva quelli nuovi.** Quando sei entrato in un sito che NSS non conosce, una scheda mostra sito, nome utente e password: **Salva** o **Non salvare**.
 - **Crea password forti**, venti caratteri a caso con un tocco.
 - **Resta con te.** Niente abbonamenti, niente tracciamento, nessun nostro server. Funziona anche senza internet.
 - **Può tenere uguali telefono e computer**, con il tuo Google Drive, se vuoi. Google riceve solo il vault cifrato.
@@ -48,9 +48,9 @@ Android 7 o più recente. Per compilare gli accessi serve Android 9.
 **Per far compilare e salvare gli accessi a NSS:**
 
 1. In NSS apri **Impostazioni** e attiva **Servizio di compilazione**. Si apre Android: scegli **NSS**.
-2. Torna in NSS. Se usi Chrome, premi **Apri impostazioni di Chrome**, scegli **Usa un altro servizio di compilazione automatica** e riavvia Chrome.
+2. Torna in NSS. Poi premi **Browser**, scegli il tuo e apri le sue impostazioni. In Chrome scegli **Usa un altro servizio di compilazione automatica** e riavvialo.
 
-È tutto: tocca una casella di accesso e NSS ti suggerisce l'account, senza uscire dal browser. Per non avere due app che ti chiedono di salvare lo stesso accesso, [spegni il salva password del browser](#browser-telefono).
+È tutto: tocca una casella di accesso e NSS ti suggerisce l'account, senza uscire dal browser. Dopo un accesso con una password nuova, Android chiede se salvarla; premi **Salva** e NSS mostra la sua scheda, dove controlli la password e correggi il nome utente. Per non avere due app che ti chiedono di salvare lo stesso accesso, [spegni il salva password del browser](#browser-telefono).
 
 ### Windows
 
@@ -110,11 +110,18 @@ Alla fine il telefono ti chiede se vuoi entrare con l'impronta o con il viso, e 
 | --- | --- |
 | Accedere a un sito dal computer | Fai clic sulla pagina. Se per quel sito hai un solo account, NSS lo compila. Se ne hai di più, scegli dall'elenco sotto la casella |
 | Accedere a un sito dal telefono | Tocca la casella di accesso, poi NSS |
-| Copiare una password | Tocca l'account, poi **Copia password**. Gli appunti si svuotano dopo 30 secondi |
+| Copiare una password | Tocca l'account, poi l'icona di copia accanto alla password. Gli appunti si svuotano dopo 30 secondi |
+| Controllare quello che hai scritto | Premi l'occhio in qualsiasi casella della password |
+| Salvare un accesso nuovo | Accedi come sempre. Quando sei dentro, premi **Salva** sulla scheda di NSS; la matita corregge il nome utente |
 | Entrare con il dito o con il viso | Sul telefono, **Impostazioni > Impronta digitale** o **Riconoscimento del viso** |
 | Avere gli stessi account ovunque | **Impostazioni > Google Drive** su ogni dispositivo |
 | Tenere una copia in un file | **Impostazioni > Esporta vault** |
-| Cambiare il disegno di un account | Toccalo, poi **Modifica**: sedici formati di pasta, sedici colori, o la tua icona |
+| Cambiare il disegno di un account | Toccalo, poi **Modifica**: quattordici formati di pasta, sedici colori, o la tua icona. Qualche altro formato è nascosto: lo devi trovare |
+| Trovare un account | Tocca la lente e scrivi una parte del nome |
+| Passare da chiaro a scuro | Il tasto con il sole e la luna |
+| Cambiare lingua | Il tasto tondo con **EN** o **IT** |
+| Scegliere quali formati e colori vengono proposti | **Impostazioni > Personalizzazione** |
+| Avere aiuto | **Aiuto** nella schermata di accesso |
 | Cambiare quando NSS si blocca da solo | **Impostazioni > Blocco automatico** |
 | Avere tutti i riquadri uguali | **Impostazioni > Più grandi se usati di più** |
 
@@ -201,6 +208,7 @@ Installa la 2.1 sopra la 2.0: il vault resta dov'è. Sono cambiate tre cose:
 - **Non conserva password.** Chiede a NSS un solo accesso, per il sito in cui ti trovi, solo su https. NSS ricontrolla il sito prima di rispondere.
 - **Niente viene compilato prima che tu tocchi la pagina**, quindi una pagina non può raccogliere accessi solo perché l'hai aperta. Un accesso si compila da solo unicamente sul sito esatto salvato con lui. Gli indirizzi simili e i riquadri di altri siti non ricevono nulla.
 - **L'elenco e la domanda Salva sono di NSS, non della pagina.** Un clic conta solo se il browser conferma che la finestra era tutta visibile, quindi una pagina non può ingannarti nascondendola.
+- **Chiede di salvare solo quando sei entrato**: mai dopo la sola mail, e non mentre la casella della password è ancora sulla pagina.
 - **Dopo l'accesso**, quello che hai scritto resta nella memoria del browser finché premi **Salva** o **Non salvare**, per 3 minuti al massimo. L'estensione non lo scrive mai su disco.
 - **Non preme mai il tasto di accesso** e non compila mai le caselle "nuova password".
 - Parla con NSS attraverso un canale privato sul tuo computer, protetto da una chiave che cambia a ogni avvio.
@@ -326,7 +334,7 @@ Nell'app non va messo niente: Google la riconosce da quella firma. Un APK firmat
 sudo apt-get install -y openjdk-17-jdk-headless aapt apksigner zipalign dalvik-exchange libandroid-23-java
 cd NSS_mobile/android
 COMPILE_JAR=$ANDROID_HOME/platforms/android-34/android.jar \
-KEYSTORE=/percorso/della/tua.jks KEYSTORE_PASS=... VERSION_NAME=2.1.0 VERSION_CODE=19 ./build-apk.sh
+KEYSTORE=/percorso/della/tua.jks KEYSTORE_PASS=... VERSION_NAME=2.1.1 VERSION_CODE=21 ./build-apk.sh
 ```
 
 Il risultato è `build/NSS.apk`. Firma sempre con la stessa chiave, altrimenti Android rifiuta l'aggiornamento, e aumenta `VERSION_CODE` ogni volta. Non pubblicare mai la chiave.

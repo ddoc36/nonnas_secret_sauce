@@ -22,6 +22,8 @@ from multiprocessing.connection import Listener
 from pathlib import Path
 
 import nss_host
+import i18n
+import settings
 import sync
 import vault as vt
 from sitematch import registrable, site_matches
@@ -268,6 +270,8 @@ class BrowserLink:
     # -- requests
     def handle(self, msg: dict) -> dict:
         op, vault = msg.get("op"), self.get_vault()
+        if op == "theme":                                      # light or dark, so the extension looks like NSS (also while locked)
+            return {"ok": True, "theme": "light" if settings.get("theme") == "light" else "dark", "lang": i18n.get_lang()}
         if op == "show":
             self.show()
             return {"ok": True}

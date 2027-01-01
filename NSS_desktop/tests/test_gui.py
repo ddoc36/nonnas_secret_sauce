@@ -24,7 +24,7 @@ def walk(w):
         yield c; yield from walk(c)
 def pump(app, n=15):
     for _ in range(n): app.update(); time.sleep(0.02)
-def entry(app, ph): return next(w for w in walk(app) if isinstance(w, ctk.CTkEntry) and w.cget("placeholder_text") == ph)
+def entry(app, ph): return next(w for w in walk(app) if isinstance(w, ctk.CTkEntry) and getattr(w, "label", None) == ph)
 def codebox(app): return next(w for w in walk(app) if isinstance(w, main.CodeBoxes))
 def btn(app, text): return next(w for w in walk(app) if isinstance(w, ctk.CTkButton) and w.cget("text").lower() == text.lower())
 def shot(app, name):
@@ -36,8 +36,8 @@ PWD = "password-di-prova-123"
 # ---------- primo avvio ----------
 app = main.App(); app.geometry("1100x700+0+0"); pump(app); shot(app, "1_setup")
 next(w for w in walk(app) if getattr(w, "title", None) == "This is my first device" and hasattr(w, "invoke")).invoke(); pump(app)
-pw_box = entry(app, "Master Password"); assert pw_box.state["hidden"] and pw_box.eye.cget("text") == "Show"
-pw_box.eye.invoke(); assert not pw_box.state["hidden"] and pw_box.eye.cget("text") == "Hide"        # show / hide switch
+pw_box = entry(app, "Master Password"); assert pw_box.state["hidden"] and pw_box.eye.tip == "Show"
+pw_box.eye.invoke(); assert not pw_box.state["hidden"] and pw_box.eye.tip == "Hide"        # show / hide switch
 pw_box.eye.invoke(); assert pw_box.state["hidden"]
 entry(app, "Master Password").insert(0, PWD)
 entry(app, "Repeat Master Password").insert(0, "diversa-diversa")
@@ -68,8 +68,9 @@ assert app.count.cget("text") == "0 accounts"; shot(app, "4a_vuota")
 btn(app, "+ ADD YOUR FIRST ACCOUNT").invoke(); pump(app)
 dlg = next(w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel))
 btn(dlg, "SAVE").invoke(); assert msgs.pop()[0] == "showwarning"             # sito mancante
-entry(dlg, "Site Name").insert(0, "GitHub"); entry(dlg, "Username / Email").insert(0, "mario@example.com")
-btn(dlg, "GENERATE PASSWORD").invoke(); pw = entry(dlg, "Password").get(); assert len(pw) == 20
+entry(dlg, "Website name").insert(0, "GitHub"); entry(dlg, "Username or email").insert(0, "mario@example.com")
+app._die.invoke(); pw = entry(dlg, "Password").get(); assert len(pw) == 20
+assert not entry(dlg, "Password").state["hidden"]                               # a new password is shown while it is chosen
 shot(app, "4_dialog"); btn(dlg, "SAVE").invoke(); pump(app)
 app.vault.entries.append({"site": "Netflix", "user": "famiglia@example.com", "pass": "x", "logo": None}); app.persist(); app.refresh()
 shot(app, "5_main")
@@ -83,7 +84,7 @@ assert look.picture({"logo": b64}, 100).getpixel((50, 50))[:3] == (0, 0, 255)   
 near = lambda im, c: sum(1 for x, n in ((p, n) for n, p in im.getcolors(99999)) if x[3] > 200 and max(abs(a - b) for a, b in zip(x, look.rgb(c))) < 40)
 for c in sync.COLORS:
     assert near(look.pasta_image("rigatoni", c, 96), c) > 5, c                                      # the pasta has the color of the account
-assert len(sync.PASTA) == 16 and "ruota" not in sync.PASTA and look.pasta_image("ruota", "#FF0000", 40).tobytes() == look.pasta_image("penne", "#FF0000", 40).tobytes()
+assert len(sync.PASTA) == 14 and len(sync.ALL_PASTA) == 17 and "ruota" not in sync.PASTA and look.pasta_image("ruota", "#FF0000", 40).tobytes() == look.pasta_image("penne", "#FF0000", 40).tobytes()
 def labels(w): return [x.cget("text") for x in walk(w) if isinstance(x, ctk.CTkLabel)]
 assert app.count.cget("text") == "2 accounts"
 app.search.insert(0, "NET"); app.refresh(); pump(app)
@@ -116,14 +117,20 @@ app.change_grow(); pump(app); assert size(nf) == size(gh); app.change_grow()
 app.vault.entries[0]["extra"] = "keep-me"
 app.selected = gh; app.refresh(); btn(app.panel, "EDIT").invoke(); pump(app)
 dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-assert entry(dlg, "Site Name").get() == "GitHub" and entry(dlg, "Password").get() == pw
-entry(dlg, "Website (optional), e.g. github.com").insert(0, "https://www.GitHub.com/login")
+assert entry(dlg, "Website name").get() == "GitHub" and entry(dlg, "Password").get() == pw
+p_e = entry(dlg, "Password"); assert p_e.state["hidden"] and p_e._entry.cget("show") == "•"      # a saved password does not show by itself
+app._die.invoke(); assert p_e._entry.cget("show") == "•" and p_e.get() != pw; p_e.delete(0, "end"); p_e.insert(0, pw)
+p_e.eye.invoke(); assert p_e._entry.cget("show") == ""; p_e.eye.invoke()
+entry(dlg, "Website address (optional)").insert(0, "https://www.GitHub.com/login")
 assert list(app._shape_buttons) == sync.PASTA; app._shape_buttons["farfalle"].invoke(); app._color_buttons[6].invoke(); shot(app, "4c_picker")
 btn(dlg, "SAVE").invoke(); pump(app); e = app.entry(gh)
 assert e["url"] == "github.com" and e["extra"] == "keep-me" and e["pass"] == pw and (e["pasta"], e["color"]) == ("farfalle", 6)
 btn(app.panel, "EDIT").invoke(); pump(app)
 dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
-assert entry(dlg, "Website (optional), e.g. github.com").get() == "github.com"; dlg.destroy(); pump(app)
+assert entry(dlg, "Website address (optional)").get() == "github.com"; btn(dlg, "CANCEL").invoke(); pump(app); assert not dlg.winfo_exists() and app.entry(gh) == e
+assert app._panel_copy.tip == "Copy"; app._panel_copy._canvas.event_generate("<Enter>"); time.sleep(.6); pump(app)
+tips = lambda: [w for w in app._panel_copy.winfo_children() if w.winfo_class() == "Toplevel"]; assert tips() and tips()[0].winfo_children()[0].cget("text") == "Copy"      # the name of the icon
+app._panel_copy._canvas.event_generate("<Leave>"); pump(app); assert not tips(); app._panel_copy.invoke(); pump(app); assert app.clipboard_get() == "mario@example.com"     # the user name has its own button
 btn(app.panel, "DELETE").invoke(); pump(app); assert "Delete GitHub? You cannot undo this." in labels(app._del_win) and len(app.vault.entries) == 2; shot(app, "5d_elimina")
 btn(app._del_win, "CANCEL").invoke(); pump(app); assert len(app.vault.entries) == 2 and not app._del_win.winfo_exists()          # nothing goes without a yes
 app.vault.entries.append({"site": "Prova", "user": "p", "pass": "x", "logo": None}); app.persist(); app.refresh(); pr = app.vault.entries[-1]["id"]
@@ -231,7 +238,6 @@ import re
 used = set(re.findall(r'\bt\(\s*"([a-z0-9_]+)"', open(str(ROOT / "main.py")).read()))
 for f in ("eggs_tk.py", "tiles_tk.py"): used |= set(re.findall(r'\bt\(\s*"([a-z0-9_]+)"', open(ROOT / f).read()))
 used = {k for k in used if not k.endswith("_")}      # prefixes such as "theme_" are completed in code
-used |= {f"tip_{i}" for i in range(1, main.TIP_COUNT + 1)}
 used |= {"al_" + k for k in main.AUTOLOCK} | {"err_incompatible", "err_unreadable"}
 assert used <= set(i18n.STRINGS["en"]), used - set(i18n.STRINGS["en"])
 for lang in ("en", "it"):                                     # every placeholder formats in both languages
@@ -254,7 +260,7 @@ labs = [w.cget("text") for w in walk(app._menu) if isinstance(w, ctk.CTkLabel)]
 assert "Settings" in labs and all(x in labs for x in ("Security", "Appearance", "Your data"))     # Android-style sections
 assert "After 15 minutes" in labs                                               # current values
 rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
-assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Bigger when used more", "Export vault", "Import vault"} and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
+assert set(rows) >= {"Auto-lock", "Authenticator", "Language", "Account tiles", "Personalization", "Your data", "Reset"} and "Export vault" not in rows and "Theme" not in rows and "Connect Google account" in [w.cget("text") for w in walk(app._gd_card) if isinstance(w, ctk.CTkButton)]
 assert all(main.settings_icon(n) is not None for n in ("autolock", "authenticator", "language", "grow", "export", "cloud", "settings", "import"))
 app._no_wait = True
 rows["Auto-lock"].command(); pump(app)
@@ -262,6 +268,9 @@ radios = [w for w in walk(app._chooser) if isinstance(w, ctk.CTkRadioButton)]
 assert [r.cget("text") for r in radios] == ["After 1 minute", "After 5 minutes", "After 10 minutes", "After 15 minutes", "After 30 minutes", "Off: NSS stays open"]
 shot(app._chooser, "11c_autolock_choices") if False else None
 radios[1].invoke(); pump(app); assert app.autolock == "5" and settings.get("autolock") == "5"
+rows = {getattr(w, "title", None): w for w in walk(app._menu) if hasattr(w, "command") and hasattr(w, "title")}
+rows["Your data"].command(); pump(app)                                          # one step inside Settings
+assert {w.title for w in walk(app._menu_body) if hasattr(w, "command") and hasattr(w, "title")} >= {"Export vault", "Import vault"}
 app._nav["home"].invoke(); assert app._menu is None
 app.toggle_menu(); assert app._menu is not None; app.toggle_menu(); assert app._menu is None           # il pulsante apre e chiude
 app.destroy()

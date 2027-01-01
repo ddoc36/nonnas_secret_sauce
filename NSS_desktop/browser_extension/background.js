@@ -100,16 +100,32 @@ async function fromExtension(msg, tab) {
       return { ok: r.ok, error: r.error };
     }
     case "pending": { const p = u && waitingFor(tab); return p?.state ? { ok: true, host: p.host, user: p.user, state: p.state } : { ok: false, error: "gone" }; }
+    case "reveal": { const p = u && waitingFor(tab); return p?.state ? { ok: true, pass: p.pass } : { ok: false, error: "gone" }; }   // the eye
     case "refuse": { const p = u && waitingFor(tab); if (p) { refused.add(`${p.host} ${p.user}`); forget(tab.id); } return { ok: true }; }
     case "save": {
       const p = u && waitingFor(tab);
       if (!p?.state) return { ok: false, error: "gone" };
+      const name = typeof msg.user === "string" ? msg.user.trim().slice(0, 300) : p.user;
+      if (name !== p.user || p.state === "locked") {                                // corrected with the pencil, or NSS was locked: what it knows is asked again
+        p.user = name;
+        refused.delete(`${p.host} ${name}`);
+        await check(tab, p);
+        if (typed.get(tab.id) !== p) return { ok: true };                           // this very login is already in NSS
+        if (p.state === "changed" && !msg.update) return { ok: false, error: "changed" };   // never replace a password without saying so
+      }
       const r = await ask({ op: "save", token: await token(), host: p.host, user: p.user, pass: p.pass });
       if (r.ok) forget(tab.id); else if (r.error === "locked") { p.state = "locked"; ask({ op: "show" }); }
       return { ok: r.ok, error: r.error };
     }
     case "add": return u ? ask({ op: "add", token: await token(), host: u.hostname }) : { ok: false, error: "only_https" };
     case "show": return ask({ op: "show" });
+    case "theme": {                                                                 // what NSS looks like now; closed NSS: as last time
+      const r = await ask({ op: "theme" });
+      if (r.ok && r.theme) await chrome.storage.local.set({ theme: r.theme });
+      if (r.ok && ["en", "it"].includes(r.lang)) await chrome.storage.local.set({ lang: r.lang });
+      const kept = await chrome.storage.local.get(["theme", "lang"]);
+      return { ok: true, theme: kept.theme ?? "dark", lang: kept.lang };
+    }
     case "size": case "close": tell({ op: msg.op, height: msg.height }); return { ok: true };
   }
   return { ok: false, error: "unexpected" };

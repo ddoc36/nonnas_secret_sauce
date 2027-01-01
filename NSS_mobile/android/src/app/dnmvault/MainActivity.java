@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
         web = new WebView(this);
         web.setBackgroundColor(pageColor());
         setContentView(web);
+        paintBars();
         web.setFilterTouchesWhenObscured(true);   // ignore taps while another app draws over NSS (tapjacking)
         try {                                  // do not offer to save the Master Password in a password service (Android 8+)
             View.class.getMethod("setImportantForAutofill", int.class).invoke(web, 8);
@@ -167,12 +168,35 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- autofill hooks (AutofillActivity overrides them)
     String autofillContextJson() { return ""; }
-    int pageColor() { return 0xFF000000; }
+    int pageColor() { return light(this) ? 0xFFFAF5EF : 0xFF000000; }
+    int navColor() { return pageColor(); }
+
+    /** The theme the person chose with the sun and moon button: the page keeps it, this is the copy for what Android draws. */
+    static boolean light(android.content.Context c) { return c.getSharedPreferences("nss_ui", MODE_PRIVATE).getBoolean("light", false); }
+
+    @SuppressWarnings("deprecation")
+    private void paintBars() {
+        boolean light = light(this);
+        boolean own = pageColor() != 0;                        // the autofill sheet leaves the status bar see-through
+        if (own) getWindow().setStatusBarColor(pageColor());
+        getWindow().setNavigationBarColor(navColor());
+        int flags = 0;
+        if (light && own) flags |= 0x00002000;                 // dark icons on the status bar (Android 6+)
+        if (light) flags |= 0x00000010;                        // dark icons on the navigation bar (Android 8+)
+        getWindow().getDecorView().setSystemUiVisibility(flags);
+        if (web != null) web.setBackgroundColor(pageColor());
+    }
     boolean deliverFill(String user, String pass) { return false; }
     void finishAutofill() { }
 
     // ---------------------------------------------------------------- what the page can ask the app to do
     private class Bridge {
+        @JavascriptInterface
+        public void setTheme(final boolean light) {
+            getSharedPreferences("nss_ui", MODE_PRIVATE).edit().putBoolean("light", light).apply();
+            runOnUiThread(new Runnable() { public void run() { paintBars(); } });
+        }
+
         /** {"mode":"fill"|"save","domain":"..."} when Android's autofill opened NSS, otherwise "". */
         @JavascriptInterface
         public String autofillContext() { return autofillContextJson(); }
@@ -251,6 +275,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void news(int key) { News.latest(key, page); }
 
+        /** Has this GitHub user starred the project? The answer arrives like the one of news: "yes" or "no". */
+        @JavascriptInterface
+        public void starred(int key, String user) { News.starred(key, user, page); }
+
         /** Opens the donation page in the browser: PayPal, nothing else. */
         @JavascriptInterface
         public void openPayPal(String url) {
@@ -260,8 +288,16 @@ public class MainActivity extends Activity {
             } catch (ActivityNotFoundException ignored) { }
         }
 
-        /** Opens the page of the releases in the browser. */
+        /** The project on GitHub, in the browser. Nothing else can be opened this way. */
         @JavascriptInterface
+        public void openGitHub(String url) {
+            if (url == null || !url.startsWith("https://github.com/ddoc36/nonnas_secret_sauce")) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } catch (ActivityNotFoundException ignored) { }
+        }
+
+        @android.webkit.JavascriptInterface
         public void openReleases() {
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(News.PAGE)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -295,33 +331,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String autofillStatus() { return AutofillSupport.status(MainActivity.this); }
 
-        /** Turns NSS off as autofill service. Returns the new status: "on" if this phone did not allow it. */
+        /** The browsers on this phone, and whether each one lets NSS fill in. */
         @JavascriptInterface
-        public String autofillOff() {
-            try { AutofillSupport.turnOff(MainActivity.this); } catch (Throwable t) { /* the status tells */ }
-            return AutofillSupport.status(MainActivity.this);
-        }
-
-        /** "on", "off" or "": does Chrome let NSS fill in? */
-        @JavascriptInterface
-        public String chromeStatus() { return AutofillSupport.chrome(MainActivity.this); }
+        public String browsers() { return AutofillSupport.browsers(MainActivity.this); }
 
         @JavascriptInterface
-        public void openChromeSettings() {
+        public void openBrowser(final String id) {
             runOnUiThread(new Runnable() {
-                public void run() {
-                    try { startActivity(AutofillSupport.chromeIntent()); } catch (Throwable ignored) { }
-                }
-            });
-        }
-
-        /** Android's own page, where the person chooses by hand. */
-        @JavascriptInterface
-        public void openPhoneSettings() {
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Throwable ignored) { }
-                }
+                public void run() { AutofillSupport.openBrowser(MainActivity.this, id); }
             });
         }
 

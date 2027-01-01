@@ -1,7 +1,10 @@
 import { pastaSvg } from "./pasta.js";
 
 // Small helpers shared by the popup and the suggestions. Text is always set as text: names are never read as HTML.
-export const t = (key, arg) => chrome.i18n.getMessage(key, arg) || key;
+// The words are those of the language chosen in NSS; until NSS has said it, those of the browser.
+const lang = (await chrome.storage.local.get("lang")).lang;
+const words = ["en", "it"].includes(lang) ? await fetch(chrome.runtime.getURL(`_locales/${lang}/messages.json`)).then((r) => r.json()).catch(() => null) : null;
+export const t = (key, arg) => (words?.[key] ? words[key].message.replace("$1", () => arg ?? "") : chrome.i18n.getMessage(key, arg)) || key;
 export const send = (msg) => chrome.runtime.sendMessage(msg).then((r) => r ?? { ok: false, error: "unexpected" }, () => ({ ok: false, error: "unexpected" }));
 export function el(tag, text, props = {}) {
   const e = Object.assign(document.createElement(tag), props);
@@ -11,6 +14,16 @@ export function el(tag, text, props = {}) {
 
 const KNOWN = ["no_host", "not_running", "busy", "save_failed", "not_found", "no_fields", "moved", "blocked_page", "only_https", "locked"];
 export const errorText = (error) => t(KNOWN.includes(error) ? error : "unexpected");
+
+// Light or dark as NSS: asked again twice a second while the window is open, so it changes as soon as the button is pressed in NSS.
+const paint = (theme) => document.documentElement.classList.toggle("light", theme === "light");
+async function followTheme() {
+  const r = await send({ op: "theme" });
+  if (r.ok) paint(r.theme);
+  if (r.ok && r.lang && r.lang !== lang) return location.reload();          // the language was changed in NSS
+  setTimeout(followTheme, 500);
+}
+chrome.storage.local.get("theme").then((r) => { paint(r.theme); followTheme(); }, followTheme);
 
 // The colors of the accounts, in the order of NSS (COLORS in sync.py).
 const COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C",

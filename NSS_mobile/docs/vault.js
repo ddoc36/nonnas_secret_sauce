@@ -520,7 +520,7 @@ export class Vault {
 
   async toText(data = this.data) {
     const nonce = randBytes(12);
-    const plain = te.encode(JSON.stringify(data));
+    const plain = te.encode(JSON.stringify(data.entries ? { ...data, entries: data.entries.map(sync.pack) } : data));
     if (this.v === 2) {                              // stays version 2 until upgrade()
       const ct = await gcm(this.key, nonce, plain, AAD);
       return JSON.stringify({ v: 2, kdf: this.kdf, salt: toB64(this.salt), nonce: toB64(nonce), data: toB64(ct) });

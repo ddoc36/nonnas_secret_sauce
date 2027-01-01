@@ -4,11 +4,13 @@ import json, os, sys, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 tmp = Path(tempfile.mkdtemp()); os.environ["NSS_VAULT_FILE"] = str(tmp / "vault.json"); os.environ["NSS_LANG"] = "en"
+os.environ["NSS_BRIDGE_DIR"] = str(tmp / "browser")          # never the real link with the browser
 sys.path.insert(0, str(ROOT))
 import customtkinter as ctk, pyotp
 import main, settings, vault as vt, eggs_tk
 
 main.COOK_MIN_SECONDS = 0.2
+main.register = main.unregister = lambda: None                    # nothing is registered on this computer
 msgs, answers = [], []
 for name in ("showinfo", "showwarning", "showerror"):
     setattr(main.messagebox, name, lambda t, m="", _n=name, **k: msgs.append((_n, t, m)))
@@ -70,7 +72,7 @@ ok(vt.Vault.open_with_code(vt.vault_path(), new[4]) is not None, "new codes work
 # ---------- 3. a new account
 bk = tmp / "exported.json"; main.filedialog.asksaveasfilename = lambda **k: str(bk)
 app.entry_dialog(); pump(app); dlg = tops(app)[-1]
-next(x for x in walk(dlg) if isinstance(x, ctk.CTkEntry) and x.cget("placeholder_text") == "Site Name").insert(0, "Bank")
+next(x for x in walk(dlg) if isinstance(x, ctk.CTkEntry) and getattr(x, "label", None) == "Website name").insert(0, "Bank")
 btn(dlg, "SAVE").invoke(); pump(app); app.export_vault()
 ok(vt.Vault.open(bk, "third-password-789").entries[0]["site"] == "Bank", "the exported file holds the new account")
 

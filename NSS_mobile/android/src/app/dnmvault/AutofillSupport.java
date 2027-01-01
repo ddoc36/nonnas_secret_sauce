@@ -121,8 +121,22 @@ final class AutofillSupport {
                 || v == (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)) return true;
         if ("password".equals(htmlType(n))) return true;
         String[] hints = n.getAutofillHints();
-        if (hints != null) for (String h : hints) if (h != null && h.toLowerCase(Locale.ROOT).contains("password")) return true;
+        if (hints != null) for (String h : hints) if (h != null && h.toLowerCase(Locale.ROOT).contains("password")) return !isNamed(n);
         return false;
+    }
+
+    /**
+     * Some websites write autocomplete="new-password" on the box of the email, only to stop the suggestions. Taken for a password, it would make
+     * Android ask to save as soon as the email is typed. A password made visible by the website's own eye is a text box too: it stays a password.
+     */
+    private static boolean isNamed(AssistStructure.ViewNode n) {
+        String type = htmlType(n);
+        if (type != null && type.matches("email|tel|number|search")) return true;
+        android.view.ViewStructure.HtmlInfo h = n.getHtmlInfo();
+        if (h != null && h.getAttributes() != null) for (android.util.Pair<String, String> a : h.getAttributes()) {
+            if (a.first != null && a.second != null && a.first.toLowerCase(Locale.ROOT).matches("name|id") && a.second.toLowerCase(Locale.ROOT).matches(".*(pass|pwd).*")) return false;
+        }
+        return isUserName(n);
     }
 
     /** A box for the name or the email, on a page without a password. A search box or a comment does not count. */
@@ -164,12 +178,17 @@ final class AutofillSupport {
 
     private static String title() { return "it".equals(Locale.getDefault().getLanguage()) ? "Compila con NSS" : "Fill with NSS"; }
 
-    /** The dark box under the field. */
+    /** The box under the field, light or dark as NSS is. */
     private static RemoteViews row(Context c, String domain) {
         RemoteViews rv = new RemoteViews(c.getPackageName(), res(c, "layout", "af_item"));
         rv.setTextViewText(res(c, "id", "af_title"), title());
         rv.setTextViewText(res(c, "id", "af_text"), domain);
         rv.setImageViewResource(res(c, "id", "af_way"), res(c, "drawable", Biometric.mode(c).isEmpty() ? "af_lock" : "af_finger"));
+        boolean light = MainActivity.light(c);
+        rv.setInt(res(c, "id", "af_root"), "setBackgroundColor", light ? 0xFFFFFFFF : 0xFF161616);
+        rv.setTextColor(res(c, "id", "af_title"), light ? 0xFF1D1A18 : 0xFFF4F4F2);
+        rv.setTextColor(res(c, "id", "af_text"), light ? 0xFF5F5751 : 0xFFC4C4C0);
+        rv.setInt(res(c, "id", "af_way"), "setColorFilter", light ? 0xFFB02E1B : 0xFFFF8D78);
         return rv;
     }
 
@@ -213,16 +232,21 @@ final class AutofillSupport {
         return true;
     }
 
-    /** A page with only the name: nothing to fill in or to ask, but Android keeps the name for the page with the password. */
+    /**
+     * A page with only the name: nothing to fill in or to ask, but Android keeps the name for the page with the password.
+     * The flag already tells Android not to ask here; the check that never passes makes it certain, whatever the maker of the phone changed.
+     */
     static FillResponse nameOnly(Page p) {
         if (Build.VERSION.SDK_INT < 29) return null;
         return new FillResponse.Builder().setSaveInfo(new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_USERNAME, new AutofillId[]{p.userId})
-                .setFlags(SaveInfo.FLAG_DELAY_SAVE).build()).build();
+                .setFlags(SaveInfo.FLAG_DELAY_SAVE)
+                .setValidator(new android.service.autofill.RegexValidator(p.userId, Pattern.compile("(?!)"))).build()).build();
     }
 
     private static SaveInfo saveInfo(Page p) {
         SaveInfo.Builder sb = new SaveInfo.Builder(SaveInfo.SAVE_DATA_TYPE_PASSWORD, new AutofillId[]{p.passId});
         if (p.userId != null) sb.setOptionalIds(new AutofillId[]{p.userId});
+        sb.setDescription(p.domain);                         // under "Save to NSS?", so it is clear which login it is
         sb.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE);
         return sb.build();
     }
@@ -275,38 +299,78 @@ final class AutofillSupport {
         }
     }
 
-    /** Turns NSS off as autofill service. Android lets an app do this only for its own service. */
-    static void turnOff(Context c) {
-        if (Build.VERSION.SDK_INT < 26) return;
-        android.view.autofill.AutofillManager m = c.getSystemService(android.view.autofill.AutofillManager.class);
-        if (m != null) m.disableAutofillServices();
+    /** Common browsers, in case one of them does not call itself a browser. */
+    private static final String[] KNOWN_BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "org.mozilla.focus", "com.microsoft.emmx",
+            "com.opera.browser", "com.sec.android.app.sbrowser", "com.duckduckgo.mobile.android", "com.vivaldi.browser", "com.kiwibrowser.browser"};
+
+    /** The browsers on this phone: [{"id", "name", "icon": a small PNG, "nss": "on", "off" or ""}]. */
+    static String browsers(Context c) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        org.json.JSONArray list = new org.json.JSONArray();
+        java.util.HashSet<String> seen = new java.util.HashSet<String>();
+        // a site nobody owns: an app that opens only its own pages (a phone operator's, say) does not answer
+        Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE);
+        java.util.HashSet<String> real = new java.util.HashSet<String>(java.util.Arrays.asList(KNOWN_BROWSERS));
+        try {
+            // and among those, only the apps that call themselves browsers: a wallet with its own web view is not one
+            Intent app = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER);
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(app, android.content.pm.PackageManager.MATCH_ALL))
+                real.add(r.activityInfo.packageName);
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(web, android.content.pm.PackageManager.MATCH_ALL)) {
+                String id = r.activityInfo.packageName;
+                if (id.equals(c.getPackageName()) || !real.contains(id) || !seen.add(id)) continue;
+                list.put(new org.json.JSONObject().put("id", id).put("name", String.valueOf(r.activityInfo.applicationInfo.loadLabel(pm))).put("icon", iconOf(r.activityInfo.applicationInfo, pm)).put("nss", browserUses(c, id)));
+            }
+        } catch (Throwable t) { /* the list stays as it is */ }
+        return list.toString();
     }
 
-    private static final String CHROME = "com.android.chrome";
+    /** The icon of an app as the phone shows it, as a data URL; "" if it cannot be drawn. */
+    private static String iconOf(android.content.pm.ApplicationInfo app, android.content.pm.PackageManager pm) {
+        try {
+            android.graphics.drawable.Drawable d = app.loadIcon(pm);
+            android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(96, 96, android.graphics.Bitmap.Config.ARGB_8888);
+            d.setBounds(0, 0, 96, 96);
+            d.draw(new android.graphics.Canvas(b));
+            java.io.ByteArrayOutputStream png = new java.io.ByteArrayOutputStream();
+            b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, png);
+            b.recycle();
+            return "data:image/png;base64," + android.util.Base64.encodeToString(png.toByteArray(), android.util.Base64.NO_WRAP);
+        } catch (Throwable t) {
+            return "";
+        }
+    }
 
-    /** Chrome has a switch of its own: "on" if it asks the phone's service (NSS), "off" if it uses Google's passwords, "" if unknown. */
-    static String chrome(Context c) {
+    /** Chrome and some browsers made from it have a switch of their own: "on" if they ask the phone's service (NSS), "off" if not, "" if unknown. */
+    private static String browserUses(Context c, String id) {
         android.database.Cursor q = null;
         try {
-            q = c.getContentResolver().query(android.net.Uri.parse("content://" + CHROME + ".AutofillThirdPartyModeContentProvider/autofill_third_party_mode"),
+            q = c.getContentResolver().query(android.net.Uri.parse("content://" + id + ".AutofillThirdPartyModeContentProvider/autofill_third_party_mode"),
                     new String[]{"autofill_third_party_state"}, null, null, null);
             if (q == null || !q.moveToFirst()) return "";
             return q.getInt(q.getColumnIndexOrThrow("autofill_third_party_state")) == 1 ? "on" : "off";
-        } catch (Throwable t) {                               // no Chrome, or an old one
+        } catch (Throwable t) {                               // a browser that does not say
             return "";
         } finally {
             if (q != null) q.close();
         }
     }
 
-    /** The page of Chrome's settings with that switch. */
-    static Intent chromeIntent() {
-        return new Intent("android.intent.action.APPLICATION_PREFERENCES").addCategory(Intent.CATEGORY_DEFAULT)
-                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(CHROME);
+    /** Opens the settings of a browser; the browser itself if it has no way to them. */
+    static void openBrowser(Context c, String id) {
+        Intent settings = new Intent("android.intent.action.APPLICATION_PREFERENCES").addCategory(Intent.CATEGORY_DEFAULT)
+                .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);   // in the browser's own window: NSS stays NSS
+        try { c.startActivity(settings); return; } catch (Throwable ignored) { }
+        try { c.startActivity(new Intent("android.intent.action.APPLICATION_PREFERENCES").setPackage(id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; } catch (Throwable ignored) { }
+        try { c.startActivity(c.getPackageManager().getLaunchIntentForPackage(id)); } catch (Throwable ignored) { }
     }
 
-    /** Only chooses NSS: when NSS is already chosen Android closes it at once, without showing anything. */
+    /**
+     * Android's list of autofill services. Asked for NSS when NSS is already chosen, Android closes it at once and the tap does nothing:
+     * then it is asked for a name that no app has, and the list opens.
+     */
     static Intent settingsIntent(Context c) {
-        return new Intent("android.settings.REQUEST_SET_AUTOFILL_SERVICE", android.net.Uri.parse("package:" + c.getPackageName()));
+        String who = "on".equals(status(c)) ? "none.invalid" : c.getPackageName();
+        return new Intent("android.settings.REQUEST_SET_AUTOFILL_SERVICE", android.net.Uri.parse("package:" + who));
     }
 }
