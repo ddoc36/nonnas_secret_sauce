@@ -23,7 +23,7 @@ const PAYPAL = "https://www.paypal.com/donate/?hosted_button_id=39GDXY6BY2QYQ"; 
 const PAY_AT = "nss_pay_at";                // when the weekly donation notice was last shown
 const SVG_NS = "http://www.w3.org/2000/svg";
 const AUTOLOCK = { 1: 60, 5: 300, 10: 600, 15: 900, 30: 1800, off: 0 };   // key -> seconds of inactivity (off: never, after a warning)
-const APP_VERSION = "2.1.0";
+const APP_VERSION = "2.1.1";
 const CLIP_SECONDS = 30;
 
 let cardAt = 0;                              // when the Google Drive card was last refreshed ("synced 3 min ago")
@@ -1567,6 +1567,13 @@ function choose(title, options, current) {
 
 
 /** trailing: "chev" (opens something), "" (does it at once) or true / false for a switch. */
+/** "ON" or "OFF" in words, before the switch. */
+const onOff = (row, on) => {
+  const tail = h("span", { class: "st-tail" }, h("span", { class: `st-state${on ? " on" : ""}` }, on ? "ON" : "OFF"));
+  tail.append(row.lastElementChild);
+  row.append(tail);
+  return row;
+};
 function settingRow(icon, title, sub, onclick, trailing = "chev", cls = "") {
   const tail = trailing === "" ? null : trailing === "chev" ? h("span", { class: "st-chev", "aria-hidden": "true" }, "›")
     : h("span", { class: `switch${trailing ? " on" : ""}`, role: "switch", "aria-checked": String(!!trailing) });
@@ -1599,22 +1606,11 @@ const chromeStatus = () => { try { return native()?.chromeStatus?.() ?? ""; } ca
 const openChrome = () => { tripOut(); try { native().openChromeSettings(); } catch { /* nothing to do */ } };
 let afAsked = false;                                         // the person has just gone to Android to choose NSS
 
-/** On: Android asks to choose NSS. Off: at once. Then Chrome, which has a switch of its own. */
-async function autofillSwitch() {
-  if (autofillStatus() !== "on") {
-    afAsked = true;
-    tripOut();
-    try { native().openAutofillSettings(); } catch { afAsked = false; }
-    return;
-  }
-  let now = "on";
-  try { now = native().autofillOff(); } catch { /* still on */ }
-  if (now === "on") {                                        // this phone does not let NSS do it
-    if (await confirmBox(t("st_af"), t("af_by_hand"), t("af_open"))) { tripOut(); try { native().openPhoneSettings(); } catch { /* nothing to do */ } }
-    return;
-  }
-  toast(t("af_off_toast"));
-  if (chromeStatus() === "on" && await confirmBox(t("chrome_off_title"), t("chrome_off_text"), t("chrome_go"))) openChrome();
+/** On or off, Android's own screen opens: the choice is made there. Back in NSS the row says how it went. */
+function autofillSwitch() {
+  afAsked = true;
+  tripOut();
+  try { native().openAutofillSettings(); } catch { afAsked = false; }
 }
 
 /** Called by the Android app every time it comes back to the front. */
@@ -1623,7 +1619,9 @@ window.nssResumed = async () => {
   const asked = afAsked;
   afAsked = false;
   if (!document.querySelector("dialog[open]")) settingsScreen();
-  if (asked && autofillStatus() === "on" && chromeStatus() === "off" && await confirmBox(t("chrome_on_title"), t("chrome_on_text"), t("chrome_go"))) openChrome();
+  if (!asked) return;
+  const on = autofillStatus() === "on";                      // Chrome has a switch of its own: it follows
+  if (chromeStatus() === (on ? "off" : "on") && await confirmBox(t(on ? "chrome_on_title" : "chrome_off_title"), t(on ? "chrome_on_text" : "chrome_off_text"), t("chrome_go"))) openChrome();
 };
 
 function settingsScreen() {
@@ -1653,8 +1651,8 @@ function settingsScreen() {
   ];
   const sections = [
     [t("sec_security"), security],
-    af === "on" || af === "off" ? [t("sec_autofill"), [settingRow("autofill", t("st_af"), t(af === "on" ? "st_af_on" : "st_af_off"), later(autofillSwitch), af === "on"),
-      chromeStatus() ? settingRow("search", t("st_chrome"), t(chromeStatus() === "on" ? (af === "on" ? "st_chrome_on" : "st_chrome_left") : "st_chrome_off"), openChrome) : null]] : null,
+    af === "on" || af === "off" ? [t("sec_autofill"), [onOff(settingRow("autofill", t("st_af"), t(af === "on" ? "st_af_on" : "st_af_off"), later(autofillSwitch), af === "on"), af === "on"),
+      chromeStatus() ? onOff(settingRow("search", t("st_chrome"), t(chromeStatus() === "on" ? (af === "on" ? "st_chrome_on" : "st_chrome_left") : "st_chrome_off"), openChrome, chromeStatus() === "on"), chromeStatus() === "on") : null]] : null,
     [t("sec_look"), [
       settingRow("language", t("st_lang"), LANGS[getLang()], later(async () => {
         const v = await choose(t("st_lang"), Object.entries(LANGS), getLang());

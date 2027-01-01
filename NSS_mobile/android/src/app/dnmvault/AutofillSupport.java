@@ -294,13 +294,6 @@ final class AutofillSupport {
         }
     }
 
-    /** Turns NSS off as autofill service. Android lets an app do this only for its own service. */
-    static void turnOff(Context c) {
-        if (Build.VERSION.SDK_INT < 26) return;
-        android.view.autofill.AutofillManager m = c.getSystemService(android.view.autofill.AutofillManager.class);
-        if (m != null) m.disableAutofillServices();
-    }
-
     private static final String CHROME = "com.android.chrome";
 
     /** Chrome has a switch of its own: "on" if it asks the phone's service (NSS), "off" if it uses Google's passwords, "" if unknown. */
@@ -324,8 +317,12 @@ final class AutofillSupport {
                 .addCategory("android.intent.category.APP_BROWSER").addCategory("android.intent.category.PREFERENCE").setPackage(CHROME);
     }
 
-    /** Only chooses NSS: when NSS is already chosen Android closes it at once, without showing anything. */
+    /**
+     * Android's list of autofill services. Asked for NSS when NSS is already chosen, Android closes it at once and the tap does nothing:
+     * then it is asked for a name that no app has, and the list opens.
+     */
     static Intent settingsIntent(Context c) {
-        return new Intent("android.settings.REQUEST_SET_AUTOFILL_SERVICE", android.net.Uri.parse("package:" + c.getPackageName()));
+        String who = "on".equals(status(c)) ? "none.invalid" : c.getPackageName();
+        return new Intent("android.settings.REQUEST_SET_AUTOFILL_SERVICE", android.net.Uri.parse("package:" + who));
     }
 }

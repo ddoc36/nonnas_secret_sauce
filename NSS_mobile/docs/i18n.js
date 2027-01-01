@@ -117,11 +117,11 @@ export const STRINGS = {
     lock_now_sub: "Closes the vault until the next login",
     st_bio_on: "On: your fingerprint opens NSS", st_bio_off: "Off", st_bio_none: "No fingerprint saved on this phone",
     st_auth: "Authenticator", st_auth_sub: "Link a new Authenticator app", st_af: "Autofill service",
-    st_af_on: "On: NSS fills in and saves logins in the browser", st_af_off: "Off: tap to choose NSS in Android",
-    st_chrome: "Chrome", st_chrome_on: "On: Chrome uses NSS", st_chrome_off: "Off: Chrome uses Google's passwords. Tap to change it",
+    st_af_on: "NSS fills in and saves logins. Tap to change it in Android", st_af_off: "Tap to choose NSS in Android",
+    st_chrome: "Chrome", st_chrome_on: "Chrome uses NSS. Tap to change it", st_chrome_off: "Chrome uses Google's passwords. Tap to change it",
     st_chrome_left: "Chrome still looks for NSS. Tap to go back to Google's passwords",
-    af_off_toast: "NSS does not fill in any more", af_open: "Open Settings",
-    af_by_hand: "This phone does not let NSS turn itself off. In the phone's settings search for \"autofill\" and choose another service, or none.",
+
+
     chrome_on_title: "One more step for Chrome", chrome_on_text: "Chrome has a switch of its own. Choose \"Autofill using another service\", then restart Chrome. Other browsers are ready.",
     chrome_off_title: "Chrome too?", chrome_off_text: "Chrome is still set to use another service. Choose \"Autofill with Google\" to have Google's passwords back.",
     chrome_go: "Open Chrome's settings", st_lang: "Language",
@@ -436,11 +436,11 @@ export const STRINGS = {
     lock_now_sub: "Chiude il vault fino al prossimo accesso",
     st_bio_on: "Attivo: la tua impronta apre NSS", st_bio_off: "Disattivo", st_bio_none: "Nessuna impronta salvata sul telefono",
     st_auth: "Authenticator", st_auth_sub: "Collega una nuova app Authenticator", st_af: "Servizio di compilazione",
-    st_af_on: "Attivo: NSS compila e salva gli accessi nel browser", st_af_off: "Disattivo: tocca per scegliere NSS in Android",
-    st_chrome: "Chrome", st_chrome_on: "Attivo: Chrome usa NSS", st_chrome_off: "Disattivo: Chrome usa le password di Google. Tocca per cambiare",
+    st_af_on: "NSS compila e salva gli accessi. Tocca per cambiare in Android", st_af_off: "Tocca per scegliere NSS in Android",
+    st_chrome: "Chrome", st_chrome_on: "Chrome usa NSS. Tocca per cambiare", st_chrome_off: "Chrome usa le password di Google. Tocca per cambiare",
     st_chrome_left: "Chrome cerca ancora NSS. Tocca per tornare alle password di Google",
-    af_off_toast: "NSS non compila più gli accessi", af_open: "Apri Impostazioni",
-    af_by_hand: "Questo telefono non permette a NSS di disattivarsi da solo. Nelle impostazioni del telefono cerca \"compilazione automatica\" e scegli un altro servizio, oppure nessuno.",
+
+
     chrome_on_title: "Un ultimo passo per Chrome", chrome_on_text: "Chrome ha un suo interruttore. Scegli \"Usa un altro servizio di compilazione automatica\", poi riavvia Chrome. Gli altri browser sono già pronti.",
     chrome_off_title: "Anche in Chrome?", chrome_off_text: "Chrome è ancora impostato per usare un altro servizio. Scegli \"Usa Compilazione automatica Google\" per riavere le password di Google.",
     chrome_go: "Apri impostazioni di Chrome", st_lang: "Lingua",

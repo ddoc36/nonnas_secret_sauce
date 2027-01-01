@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "NSS - Nonna's Secret Sauce",
   "description": "__MSG_description__",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "default_locale": "en",
   "minimum_chrome_version": "120",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuVRwMOwxUU2tnzmlIzpLRV+2BEPU5JIeDHr5C8yxRvV6p8ovQw+l+abAftY61uqWRRbvAH9wAEKHx4coEaywoLCCzSrUOWj+HL76OODmB1iO0Zrz+RFyGbklLUK+HCaubv6AkGWJJ++YeqqYJkdC5iLBh7Uw4NPRm8T5+EI3+2P4/5UJuo0VJz/iaf7QpAtvoTtPl5Vk/2oFOAqaceQIOCIcf+k6QdDSWbIAuCUovo05x1ca1V4ecTZqzdMuyRI8AmKZ9GM5tDVbsq5gM2OpdTxyS2m7J4LXmtx4LAjR7f1TnLnWGXkcuwezSw+bNQAGjPdOxVyZUUQ4xWqgvAJ+5wIDAQAB",

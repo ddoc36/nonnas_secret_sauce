@@ -295,13 +295,6 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public String autofillStatus() { return AutofillSupport.status(MainActivity.this); }
 
-        /** Turns NSS off as autofill service. Returns the new status: "on" if this phone did not allow it. */
-        @JavascriptInterface
-        public String autofillOff() {
-            try { AutofillSupport.turnOff(MainActivity.this); } catch (Throwable t) { /* the status tells */ }
-            return AutofillSupport.status(MainActivity.this);
-        }
-
         /** "on", "off" or "": does Chrome let NSS fill in? */
         @JavascriptInterface
         public String chromeStatus() { return AutofillSupport.chrome(MainActivity.this); }
@@ -316,15 +309,6 @@ public class MainActivity extends Activity {
         }
 
         /** Android's own page, where the person chooses by hand. */
-        @JavascriptInterface
-        public void openPhoneSettings() {
-            runOnUiThread(new Runnable() {
-                public void run() {
-                    try { startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS)); } catch (Throwable ignored) { }
-                }
-            });
-        }
-
         @JavascriptInterface
         public void openAutofillSettings() {
             runOnUiThread(new Runnable() {

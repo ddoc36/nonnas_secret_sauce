@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/3ab68e3a-bf37-4b62-b60e-494834dcb973
 In NSS every account has its own shape of pasta: tap it, and you are in. The ones you use most get a bigger place.
 
 - **It fills in your logins** in the browser of your phone and of your computer.
-- **It saves the new ones.** Log in somewhere new and it asks: **Save** or **Don't save**.
+- **It saves the new ones.** Once you are in on a website that is new to NSS, a card shows the website, the username and the password: **Save** or **Don't save**.
 - **It makes strong passwords**, twenty random characters in one tap.
 - **It stays with you.** No subscription, no tracking, no server of ours. It works without the internet.
 - **It can keep your phone and computers the same**, through your own Google Drive, if you want. Google gets only the encrypted vault.
@@ -50,7 +50,7 @@ Android 7 or newer. Filling in logins needs Android 9.
 1. In NSS open **Settings** and turn on **Autofill service**. Android opens: choose **NSS**.
 2. Go back to NSS. If you use Chrome, press **Open Chrome's settings**, choose **Autofill using another service** and restart Chrome.
 
-That is all: tap a login box and NSS suggests your account, without leaving the browser. So that two apps do not ask you to save the same login, [turn off your browser's own password saving](#phone-browser).
+That is all: tap a login box and NSS suggests your account, without leaving the browser. After you sign in with a new password, Android asks whether to save it; press **Save** and NSS shows its card, where you can check the password and correct the username. So that two apps do not ask you to save the same login, [turn off your browser's own password saving](#phone-browser).
 
 ### Windows
 
@@ -110,7 +110,9 @@ At the end the phone asks if you want to get in with your fingerprint or face, a
 | --- | --- |
 | Log in to a website on the computer | Click the page. With one account for that website, NSS fills it in. With more, choose from the list under the box |
 | Log in to a website on the phone | Tap the login box, then NSS |
-| Copy a password | Tap the account, then **Copy password**. The clipboard is cleared after 30 seconds |
+| Copy a password | Tap the account, then the copy icon next to the password. The clipboard is cleared after 30 seconds |
+| Check what you typed | Press the eye in any password box |
+| Save a new login | Sign in as usual. When you are in, press **Save** on the NSS card; the pencil corrects the username |
 | Unlock with your finger or face | On the phone, **Settings > Fingerprint** or **Face recognition** |
 | Have the same accounts everywhere | **Settings > Google Drive** on each device |
 | Keep a copy in a file | **Settings > Export vault** |
@@ -201,6 +203,7 @@ Install 2.1 over 2.0: the vault stays where it is. Three things changed:
 - **It keeps no passwords.** It asks NSS for one login, for the website you are on, only over https. NSS checks the website again before answering.
 - **Nothing is filled before you touch the page**, so a page cannot collect logins just by being opened. A login is filled by itself only on the exact website saved with it. Look-alike addresses and frames of other websites get nothing.
 - **The list and the Save question belong to NSS, not to the page.** A click counts only if the browser confirms that the window was fully visible, so a page cannot trick you by hiding it.
+- **It asks to save only after you are in**: never after the email alone, and not while the password box is still on the page.
 - **After you log in**, the login you typed stays in the browser's memory until you press **Save** or **Don't save**, for 3 minutes at most. It is never written to disk by the extension.
 - **It never presses the login button** and never fills "new password" boxes.
 - It talks to NSS through a private channel on your computer, protected by a key that changes at every start.
@@ -326,7 +329,7 @@ Nothing goes into the app: Google recognizes it by that signature. An APK signed
 sudo apt-get install -y openjdk-17-jdk-headless aapt apksigner zipalign dalvik-exchange libandroid-23-java
 cd NSS_mobile/android
 COMPILE_JAR=$ANDROID_HOME/platforms/android-34/android.jar \
-KEYSTORE=/path/to/your.jks KEYSTORE_PASS=... VERSION_NAME=2.1.0 VERSION_CODE=19 ./build-apk.sh
+KEYSTORE=/path/to/your.jks KEYSTORE_PASS=... VERSION_NAME=2.1.1 VERSION_CODE=21 ./build-apk.sh
 ```
 
 The result is `build/NSS.apk`. Always sign with the same key, or Android refuses the update, and raise `VERSION_CODE` every time. Never publish the key.
