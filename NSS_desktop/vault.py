@@ -556,7 +556,10 @@ class Vault:
 
     def to_text(self, data: dict | None = None) -> str:
         nonce = os.urandom(12)
-        plain = json.dumps(self.data if data is None else data).encode()
+        data = self.data if data is None else data
+        if "entries" in data:
+            data = {**data, "entries": [sync.pack(e) for e in data["entries"]]}
+        plain = json.dumps(data).encode()
         if self.v == 2:
             return json.dumps({"v": 2, "kdf": self.kdf, "salt": _b64(self.salt), "nonce": _b64(nonce),
                                "data": _b64(AESGCM(self.key).encrypt(nonce, plain, AAD))})

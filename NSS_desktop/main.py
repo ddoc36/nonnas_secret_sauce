@@ -20,7 +20,7 @@ from tkinter import Label, TclError, Toplevel, filedialog, messagebox
 
 import customtkinter as ctk
 import qrcode
-from PIL import Image, ImageTk
+from PIL import Image, ImageTk, ImageDraw, ImageFont
 
 import gdrive
 import i18n
@@ -31,6 +31,7 @@ import printer
 import settings
 import support
 import sync
+import unlock_tk
 import vault as vt
 from browser_link import CODE_SECONDS, BrowserLink, browsers_here, open_browser, register, unregister
 from drive_sync import DriveSync
@@ -52,7 +53,7 @@ LEAVE = ("never", "now", "30")                               # lock when the win
 AUTOLOCK = {"1": 60, "5": 300, "10": 600, "15": 900, "30": 1800, "off": 0}   # key -> seconds of inactivity (off: never, after a warning)
 CLIPBOARD_SECONDS = 30
 COOK_MIN_SECONDS = 1.2            # the "cooking" screen stays at least this long, so it never just flashes
-TIP_COUNT = 12
+REPO = "https://github.com/ddoc36/nonnas_secret_sauce"
 APP_VERSION = "2.1.1"
 DISHES = ["sugo", "pesto", "carbonara", "amatriciana", "gricia", "ragu", "lasagne", "tiramisu", "panzerotto", "focaccia"]   # the recipe card
 MAREA_SECONDS = .7                 # after unlocking, the time the sauce takes to cover the window
@@ -62,16 +63,27 @@ FORM_X = 34                        # the left and right margin of everything in 
 
 for f in ("Onest-Regular", "Onest-Bold"):
     ctk.FontManager.load_font(str(asset(f"fonts/{f}.ttf")))
-ctk.set_appearance_mode("dark")
 _theme = ctk.ThemeManager.theme                              # what customtkinter uses when a widget is given no color
 _theme["CTkFont"]["family"] = UI
-_theme["CTkScrollbar"].update(button_color=COLOR_BORDER, button_hover_color=COLOR_TEXT_SECONDARY)
-_theme["CTkButton"].update(hover_color=COLOR_BORDER, corner_radius=12)
-_theme["CTkCheckBox"].update(hover_color=COLOR_PRIMARY_HOVER, checkmark_color=COLOR_ON_PRIMARY, border_color=COLOR_TEXT_SECONDARY)
-_theme["CTkRadioButton"].update(border_color=COLOR_TEXT_SECONDARY)
-_theme["CTkSwitch"].update(fg_color=COLOR_BORDER)
-_theme["CTkEntry"].update(fg_color=COLOR_INPUT, border_color=COLOR_BORDER, text_color=COLOR_TEXT, placeholder_text_color=COLOR_TEXT_SECONDARY)
-_theme["DropdownMenu"].update(fg_color=COLOR_CARD, hover_color=COLOR_BORDER, text_color=COLOR_TEXT)
+
+
+def paint(name):
+    """The colors of the light or the dark theme. What is already on screen has to be drawn again."""
+    global COLOR_BG, COLOR_SIDEBAR, COLOR_CARD, COLOR_INPUT, COLOR_BORDER, COLOR_TEXT, COLOR_TEXT_SECONDARY, OK_TEXT, COLOR_PRIMARY_TEXT
+    look.set_theme(name)
+    COLOR_BG, COLOR_SIDEBAR, COLOR_CARD, COLOR_INPUT, COLOR_BORDER = look.BG, look.BAR, look.CARD, look.INPUT, look.BORDER
+    COLOR_TEXT, COLOR_TEXT_SECONDARY, OK_TEXT, COLOR_PRIMARY_TEXT = look.TEXT, look.TEXT2, look.GREEN_TEXT, look.RED_TEXT
+    ctk.set_appearance_mode("light" if name == "light" else "dark")
+    _theme["CTkScrollbar"].update(button_color=COLOR_BORDER, button_hover_color=COLOR_TEXT_SECONDARY)
+    _theme["CTkButton"].update(hover_color=COLOR_BORDER, corner_radius=12)
+    _theme["CTkCheckBox"].update(hover_color=COLOR_PRIMARY_HOVER, checkmark_color=COLOR_ON_PRIMARY, border_color=COLOR_TEXT_SECONDARY)
+    _theme["CTkRadioButton"].update(border_color=COLOR_TEXT_SECONDARY)
+    _theme["CTkSwitch"].update(fg_color=COLOR_BORDER)
+    _theme["CTkEntry"].update(fg_color=COLOR_INPUT, border_color=COLOR_BORDER, text_color=COLOR_TEXT, placeholder_text_color=COLOR_TEXT_SECONDARY)
+    _theme["DropdownMenu"].update(fg_color=COLOR_CARD, hover_color=COLOR_BORDER, text_color=COLOR_TEXT)
+
+
+paint(settings.get("theme"))
 
 EXTENSION_DIR = asset("").parent / "browser_extension"      # what "Load unpacked" wants in the browser
 
@@ -117,13 +129,13 @@ def _win_private_copy(text):
         return False
 
 
-def settings_icon(name, size=24, color=COLOR_TEXT):
+def settings_icon(name, size=24, color=None):
     """Line icon in the color of the text (the same drawings as the phone app); "settings" is the ruota."""
     try:
         shape = Image.open(asset(f"icons/{name}.png")).convert("RGBA").getchannel("A")
     except OSError:
         return None
-    im = Image.new("RGBA", shape.size, color)
+    im = Image.new("RGBA", shape.size, color or COLOR_TEXT)
     im.putalpha(shape)
     return ctk.CTkImage(im, size=(size, size))
 
@@ -135,10 +147,20 @@ def dish_image(dish, size):
     return ctk.CTkImage(im, size=(round(size * im.width / max(im.size)), round(size * im.height / max(im.size))))
 
 
+def guide_url():
+    """The guide on GitHub, in the language of NSS."""
+    return REPO + ("/blob/main/README.it.md" if i18n.get_lang() == "it" else "#readme")
+
+
 def set_window_icon(win):
     """The NSS logo in the title bar and in the taskbar, instead of the one of customtkinter or Tk."""
     try:
         if os.name == "nt":
+            if isinstance(win, ctk.CTkToplevel):
+                # The default set by the main window is already its icon. Loading it again for each window uses Windows resources
+                # that are never given back: after a couple of hundred windows NSS closed by itself.
+                win._iconbitmap_method_called = True       # or customtkinter puts its own after 200 ms
+                return
             win.iconbitmap(default=asset("icon.ico"))      # for every window from its birth: no feather of Tk while it opens
             win.iconbitmap(asset("icon.ico"))
         else:
@@ -411,7 +433,7 @@ class App(ctk.CTk):
         self._toast = self._toast_job = None
         self._last_copied = None
         self._copied, self._copy_job = None, None          # (id, until when) of the password just copied: its button counts the seconds
-        self._fresh, self._tip = False, 1                  # just unlocked: the tiles come in one after the other; Nonna's tip of this time
+        self._fresh, self._taps, self._tapped = False, 0, 0.0                  # just unlocked: the tiles come in one after the other; Nonna's tip of this time
         self._rise = None                                  # the rising sauce while it is on screen
         self._logo_lbl = None                              # the big logo of the login screen (the pot that can boil)
         self.eggs = Eggs(self, dish_image, DISHES, dict(card=COLOR_CARD, text=COLOR_TEXT, text2=COLOR_TEXT_SECONDARY, primary=COLOR_PRIMARY, ui=UI))
@@ -874,20 +896,76 @@ class App(ctk.CTk):
         ctk.CTkLabel(f, text="Nonna's Secret Sauce", font=(UI, 16),
                      text_color=COLOR_PRIMARY_TEXT).pack(pady=(0, 16) if logo else (0, 20))
         if lang:
-            self.language_menu(self).place(relx=1.0, x=-20, y=20, anchor="ne")
+            self.corner_buttons()
         return f
 
-    def language_menu(self, parent):
-        menu = ctk.CTkOptionMenu(parent, values=list(LANGUAGES.values()), width=130, fg_color=COLOR_CARD,
-                                 text_color=COLOR_TEXT, button_color=COLOR_CARD, button_hover_color=COLOR_BORDER,
-                                 dropdown_fg_color=COLOR_CARD, dropdown_text_color=COLOR_TEXT, command=self.change_language)
-        menu.set(LANGUAGES[i18n.get_lang()])
-        return menu
+    def corner_buttons(self):
+        """Language and theme in the top right corner: the same place on the unlock screen and in the home."""
+        lang, theme = self.language_button(self), self.theme_button(self)
+        lang.place(relx=1.0, x=-62, y=26, anchor="ne")
+        theme.place(relx=1.0, x=-20, y=26, anchor="ne")
+        return lang, theme
+
+    def theme_button(self, parent):
+        """The round sun and moon button: light or dark, remembered in settings.json. The browser extension follows it."""
+        icon = "sun" if settings.get("theme") == "light" else "moon"
+        k = 4                                              # drawn large and made small: a smooth, really round circle
+        art = Image.new("RGBA", (34 * k, 34 * k), look.rgb(COLOR_PRIMARY) + (0,))
+        ImageDraw.Draw(art).ellipse((0, 0, 34 * k - 1, 34 * k - 1), fill=COLOR_PRIMARY)
+        shape = Image.open(asset(f"icons/{icon}.png")).convert("RGBA").getchannel("A").resize((19 * k, 19 * k), Image.LANCZOS)
+        art.paste(Image.new("RGBA", shape.size, COLOR_ON_PRIMARY), (15 * k // 2, 15 * k // 2), shape)
+        b = ctk.CTkLabel(parent, text="", image=ctk.CTkImage(art, size=(34, 34)), width=34, height=34, cursor="hand2")
+        b.bind("<Button-1>", lambda ev: self.toggle_theme())
+        b.title = "theme"                                  # for tests
+        return b
+
+    def toggle_theme(self):
+        settings.save(theme="dark" if settings.get("theme") == "light" else "light")
+        paint(settings.get("theme"))
+        self.configure(fg_color=COLOR_BG)
+        self.eggs.c.update(card=COLOR_CARD, text=COLOR_TEXT, text2=COLOR_TEXT_SECONDARY)
+        self._redraw()
+
+    def _typed(self):
+        """The text boxes of the screen (not those of the windows above it), in the order they are drawn."""
+        found, todo = [], list(self.winfo_children())
+        while todo:
+            w = todo.pop(0)
+            if isinstance(w, ctk.CTkEntry):
+                found.append(w)
+            elif not isinstance(w, ctk.CTkToplevel):
+                todo[:0] = w.winfo_children()
+        return found
+
+    def _redraw(self):
+        """Draws the current screen again (theme, language) without losing what was typed on it."""
+        menu = self._menu is not None
+        kept = [] if self.rerender == self.main_ui else [w.get() for w in self._typed()]
+        if self.rerender:
+            self.rerender()
+        for box, text in zip(self._typed(), kept):
+            if text and not box.get():
+                box.insert(0, text)
+        if menu:
+            self.open_menu()
+
+    def language_button(self, parent):
+        """The language: a filled circle as large as the sun and moon one. A click changes to the other language."""
+        code, k = i18n.get_lang(), 4
+        other = next(label for c, label in LANGUAGES.items() if c != code)
+        art = Image.new("RGBA", (34 * k, 34 * k), look.rgb(COLOR_PRIMARY) + (0,))
+        d = ImageDraw.Draw(art)
+        d.ellipse((0, 0, 34 * k - 1, 34 * k - 1), fill=COLOR_PRIMARY)
+        d.text((17 * k, 17 * k), code.upper(), anchor="mm", font=ImageFont.truetype(str(asset("fonts/Onest-Bold.ttf")), 13 * k),
+               fill="#FFFFFF")
+        b = ctk.CTkLabel(parent, text="", image=ctk.CTkImage(art, size=(34, 34)), width=34, height=34, cursor="hand2")
+        b.bind("<Button-1>", lambda ev: self.change_language(other))
+        b.title = "language"                               # for tests
+        return b
 
     def change_language(self, name):
         i18n.set_lang(next(code for code, label in LANGUAGES.items() if label == name))
-        if self.rerender:
-            self.rerender()
+        self._redraw()
 
     @staticmethod
     def field(parent, placeholder, secret=False, width=320, label=None):
@@ -1158,7 +1236,7 @@ class App(ctk.CTk):
             self.close_help()
             quiet = not (first or recovery or a.new_codes or self._for_browser)      # nothing to say first: straight into the app
             self.vault, self._sizes, self.selected = a, None, None
-            self._fresh, self._tip = not self._for_browser, random.randint(1, TIP_COUNT)
+            self._fresh = not self._for_browser
             self.last_activity = time.time()
             if recovery:
                 messagebox.showinfo(t("recovery_title"), t("recovery_used", n=b))
@@ -1215,7 +1293,7 @@ class App(ctk.CTk):
             ctk.CTkButton(self, text="‹  " + t("back"), width=90, height=36, fg_color="transparent", hover_color=COLOR_CARD,
                           text_color=COLOR_TEXT_SECONDARY, command=back).place(x=20, y=16)
         if lang:
-            self.language_menu(self).place(relx=1.0, x=-20, y=20, anchor="ne")
+            self.corner_buttons()
         if total:
             row = ctk.CTkFrame(self, fg_color="transparent")
             row.place(relx=1.0, x=-24, y=20, anchor="ne")
@@ -1388,7 +1466,7 @@ class App(ctk.CTk):
         row = ctk.CTkFrame(box, fg_color="transparent")
         row.pack(fill="x", padx=16, pady=(0, 14))
         self.pay_button(row, close).pack(side="left")
-        ctk.CTkButton(row, text=t("pay_no"), width=100, height=44, corner_radius=14, fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT,
+        ctk.CTkButton(row, text=t("pay_no"), width=100, height=44, corner_radius=14, fg_color=COLOR_BORDER, hover_color=look.HOVER, text_color=COLOR_TEXT,
                       command=close).pack(side="left", padx=10)
 
     # ------------------------------------------------------------ is there a new version? (news.py)
@@ -1447,7 +1525,7 @@ class App(ctk.CTk):
         def later():
             self._news_hidden = True
             self._draw_news()
-        ctk.CTkButton(box, text=t("later"), width=100, height=42, fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT,
+        ctk.CTkButton(box, text=t("later"), width=100, height=42, fg_color=COLOR_BORDER, hover_color=look.HOVER, text_color=COLOR_TEXT,
                       command=later).pack(side="right", padx=(0, 16), pady=14)
         ctk.CTkButton(box, text=t("news_see"), width=140, height=42, font=(UI, 14, "bold"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER,
                       text_color=COLOR_ON_PRIMARY, command=lambda: webbrowser.open(news.PAGE)).pack(side="right", padx=8, pady=14)
@@ -1568,6 +1646,36 @@ class App(ctk.CTk):
         step_scan()
 
     # --------------------------------------------------------------- main UI
+    def _left_search(self, event):
+        find = getattr(self, "_find", None)
+        if find and find.winfo_exists() and not str(event.widget).startswith(str(find)) and str(self.focus_get() or "").startswith(str(find)):
+            self.focus_set()
+
+    def _search_width(self, target, focus=False):
+        find = self._find
+        start, steps = find.cget("width"), 7
+
+        def step(n):
+            if self._find is not find or not find.winfo_exists():
+                return
+            done = 1 - (1 - n / steps) ** 2
+            find.configure(width=start + (target - start) * done)
+            if n < steps:
+                self.after(16, step, n + 1)
+            elif focus:
+                self.search.focus_set()
+        step(1)
+
+    def open_search(self):
+        head = self._find.master
+        others = sum(w.winfo_reqwidth() for w in head.winfo_children() if w is not self._find)
+        room = (head.winfo_width() - others) / self._get_window_scaling() - 106
+        self._search_width(max(160, min(400, room)), focus=True)
+
+    def close_search(self):
+        if self._find.winfo_exists() and not self.search.get():
+            self._search_width(35)
+
     def main_ui(self):
         """The logo and the search at the top, the pantry in the middle, three buttons at the bottom."""
         self.rerender = self.main_ui
@@ -1582,27 +1690,38 @@ class App(ctk.CTk):
             ("home", "pantry", t("nav_pantry"), self.close_menu), ("add", "plus", t("nav_add"), self.entry_dialog),
             ("settings", "settings", t("settings"), self.open_menu))}
         page = self._page = ctk.CTkFrame(self, fg_color="transparent")
-        page.pack(fill="both", expand=True, padx=26, pady=(20, 16))
+        page.pack(fill="both", expand=True, padx=26, pady=(2, 16))
         head = ctk.CTkFrame(page, fg_color="transparent")
         head.pack(fill="x", pady=(0, 16))
         logo = self.logo(54)
         if logo:
             ctk.CTkLabel(head, image=logo, text="").pack(side="left", padx=(0, 12))
         names = ctk.CTkFrame(head, fg_color="transparent")
-        names.pack(side="left")
+        names.pack(side="left", pady=(0, 12))
         ctk.CTkLabel(names, text="NSS", font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=36).pack(anchor="w")
         self.count = ctk.CTkLabel(names, text="", font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, height=20)
         self.count.pack(anchor="w")
-        find = ctk.CTkFrame(head, fg_color=COLOR_INPUT, corner_radius=18, height=50, width=400)
-        find.pack(side="right", padx=(16, 0))
+        # the search is only a lens until it is clicked: it grows into a field and closes again when left empty
+        find = self._find = ctk.CTkFrame(head, fg_color=COLOR_INPUT, corner_radius=18, height=35, width=35)
+        find.pack(side="right", padx=(16, 78))                  # room for the language and theme circles
         find.pack_propagate(False)
-        ctk.CTkLabel(find, image=settings_icon("search", 20), text="").pack(side="left", padx=(16, 4))
-        self.search = ctk.CTkEntry(find, placeholder_text=t("search_ph"), border_width=0, fg_color=COLOR_INPUT, text_color=COLOR_TEXT, font=(UI, 15))
-        self.search.pack(side="left", fill="both", expand=True, padx=(0, 12), pady=4)
+        lens = ctk.CTkLabel(find, image=settings_icon("search", 20), text="", width=20, height=20, cursor="hand2")
+        lens.pack(side="left", padx=(8, 7))
+        self.search = ctk.CTkEntry(find, placeholder_text=t("search_ph"), border_width=0, fg_color=COLOR_INPUT, text_color=COLOR_TEXT,
+                                   font=(UI, 15), height=28, width=40)
+        self.search.pack(side="left", fill="x", expand=True, padx=(0, 12))
+        self._corner = self.corner_buttons()
+        for w in (find, lens):
+            w.bind("<Button-1>", lambda e: self.open_search())
+        self.search.bind("<FocusOut>", lambda e: self.close_search())
+        if not getattr(self, "_search_clicks", False):    # a click anywhere else leaves the field
+            self._search_clicks = True
+            self.bind_all("<Button-1>", self._left_search, add="+")
         self.search.bind("<KeyRelease>", lambda e: self.refresh(200))
-        self.search.bind("<Escape>", lambda e: (self.search.delete(0, "end"), self.refresh(200)))
-        self._tip_line = ctk.CTkLabel(page, text=t("tip_label") + ": " + t("tip_%d" % self._tip), font=(UI, 13), text_color=COLOR_TEXT_SECONDARY)
-        self._tip_line.pack(side="bottom", pady=(10, 0))
+        self.search.bind("<Escape>", lambda e: (self.search.delete(0, "end"), self.refresh(200), self.focus_set(), self.close_search()))
+        ctk.CTkButton(page, text=t("gh_home"), image=settings_icon("github", 16, COLOR_TEXT_SECONDARY), width=0, height=28, font=(UI, 13),
+                      fg_color="transparent", hover_color=COLOR_INPUT, text_color=COLOR_TEXT_SECONDARY,
+                      command=lambda: webbrowser.open(REPO)).pack(side="bottom", pady=(10, 0))
         body = ctk.CTkFrame(page, fg_color="transparent")
         body.pack(fill="both", expand=True)
         body.bind("<Configure>", lambda ev: ev.width != self._body_width and self._resized(ev.width))
@@ -1619,7 +1738,6 @@ class App(ctk.CTk):
 
     def _resized(self, width):
         narrow, self._body_width = self._narrow(), width
-        self._tip_line.configure(wraplength=width / self._get_window_scaling())
         if self._narrow() != narrow:
             self.show_panel()
 
@@ -1630,7 +1748,7 @@ class App(ctk.CTk):
     def nav_button(self, parent, icon, text, command):
         b = ctk.CTkFrame(parent, fg_color="transparent", cursor="hand2")
         b.pack(side="left", padx=22)
-        pill = ctk.CTkButton(b, text="", image=settings_icon(icon, 26), width=68, height=36, corner_radius=18, command=command,
+        pill = ctk.CTkButton(b, text="", image=settings_icon(icon, 26, COLOR_ON_PRIMARY if icon == "plus" else None), width=68, height=36, corner_radius=18, command=command,
                              fg_color=COLOR_PRIMARY if icon == "plus" else "transparent", hover_color=COLOR_PRIMARY_HOVER if icon == "plus" else COLOR_BORDER)
         pill.pack()
         label = ctk.CTkLabel(b, text=text, font=(UI, 13), text_color=COLOR_TEXT, height=18, width=96)
@@ -1652,12 +1770,16 @@ class App(ctk.CTk):
         page.place(in_=self._page, x=0, y=0, relwidth=1, relheight=1)
         moving = ctk.CTkFrame(page, fg_color=COLOR_BG, corner_radius=0)          # the page covers the pantry at once; only what is in it moves
         moving.place(x=0, y=0, relwidth=1, relheight=1)
-        ctk.CTkLabel(moving, text=t("settings"), font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=54).pack(anchor="w", padx=6)
+        head = ctk.CTkFrame(moving, fg_color="transparent")
+        head.pack(fill="x", padx=6)
+        ctk.CTkLabel(head, text=t("settings"), font=(UI, 32, "bold"), text_color=COLOR_TEXT, height=54).pack(side="left", pady=(10, 0))
         body = ctk.CTkScrollableFrame(moving, fg_color="transparent", corner_radius=0)
         body.pack(fill="both", expand=True, pady=(8, 0))
         self._menu_body = body
         self._fill_settings(body)
         page.lift()
+        for b in self._corner:
+            b.lift()
         self._nav_mark()
         if motion.allowed():
             moving.place_configure(x=22)
@@ -1668,7 +1790,7 @@ class App(ctk.CTk):
 
     @staticmethod
     def switch(parent, on, command):
-        s = ctk.CTkSwitch(parent, text="", width=52, height=30, switch_width=52, switch_height=28, progress_color=COLOR_PRIMARY, fg_color="#5A5A57",
+        s = ctk.CTkSwitch(parent, text="", width=52, height=30, switch_width=52, switch_height=28, progress_color=COLOR_PRIMARY, fg_color=look.OFF,
                           button_color="#FFFFFF", button_hover_color="#FFFFFF", command=command)
         if on:
             s.select()
@@ -1694,7 +1816,7 @@ class App(ctk.CTk):
 
         def button(text, command, red=False):
             ctk.CTkButton(buttons, text=text, height=42, font=(UI, 14, "bold"), command=command, text_color=COLOR_ON_PRIMARY if red else COLOR_TEXT,
-                          fg_color=COLOR_PRIMARY if red else COLOR_BORDER, hover_color=COLOR_PRIMARY_HOVER if red else "#4A4A48").pack(side="left", padx=(0, 10))
+                          fg_color=COLOR_PRIMARY if red else COLOR_BORDER, hover_color=COLOR_PRIMARY_HOVER if red else look.HOVER).pack(side="left", padx=(0, 10))
         if not info:
             button(t("gd_connect"), self.drive_connect, True)
         else:
@@ -1771,8 +1893,12 @@ class App(ctk.CTk):
             back = ctk.CTkButton(body, text="‹ " + t("back"), width=90, height=36, font=(UI, 14, "bold"), fg_color="transparent",
                                  hover_color=COLOR_INPUT, text_color=COLOR_TEXT, anchor="w", command=lambda: go(None))
             back.pack(anchor="w")
-            section(t("sec_data" if sub == "data" else "sec_reset"))
-            if sub == "data":
+            section(t({"data": "sec_data", "pick": "st_pick"}.get(sub, "sec_reset")))
+            if sub == "pick":
+                count = lambda on, every: t("n_of", n=len(on), m=len(every))
+                row("pantry", t("pasta_title"), count(self.shown_pasta(), self.own_pasta()), lambda: self.pick_window("pasta", redraw(lambda: None)))
+                row("edit", t("color_title"), count(self.shown_colors(), range(len(sync.COLORS))), lambda: self.pick_window("color", redraw(lambda: None)))
+            elif sub == "data":
                 row("export", t("st_export"), t("st_export_sub"), self.export_vault)
                 row("import", t("st_import"), t("st_import_sub"), self.show_restore)
             else:
@@ -1797,6 +1923,7 @@ class App(ctk.CTk):
         row("language", t("st_lang"), LANGUAGES[i18n.get_lang()], redraw(lambda: self._choose(
             t("st_lang"), list(LANGUAGES.items()), i18n.get_lang(), self.set_language)))
         row("grow", t("st_grow"), t("st_grow_sub"), redraw(self.change_grow), settings.get("grow") is not False)
+        row("edit", t("st_pick"), t("st_pick_sub"), lambda: go("pick"))
         section(t("sec_news"))
         on = settings.get("news") is True
         row("bell", t("st_news"), t("st_news_on" if on else "st_news_off"), redraw(self.change_news), on)
@@ -1810,13 +1937,199 @@ class App(ctk.CTk):
             card.pack(fill="x", padx=20, pady=(4, 16))
             self.pay_button(card).pack(side="right", padx=(12, 0))
             ctk.CTkLabel(card, text=t("pay_free"), font=(UI, 14), text_color=COLOR_TEXT, anchor="w", justify="left", wraplength=230).pack(side="left", fill="x", expand=True)
+            if support.CODE_KEY and settings.get("medaglione") is not True:
+                ctk.CTkButton(box["now"], text=t("code_btn"), fg_color="transparent", hover=False, text_color=COLOR_TEXT_SECONDARY,
+                              command=lambda: self.code_window(redraw(lambda: None))).pack(pady=(0, 12))
         foot = ctk.CTkFrame(body, fg_color="transparent")
         foot.pack(pady=26)
         logo = self.logo(48)
         if logo:
             ctk.CTkLabel(foot, image=logo, text="").pack()
-        ctk.CTkLabel(foot, text=f"NSS · Nonna's Secret Sauce · {APP_VERSION}", font=(UI, 12),
-                     text_color=COLOR_TEXT_SECONDARY).pack(pady=(6, 0))
+        version = ctk.CTkLabel(foot, text=f"NSS · Nonna's Secret Sauce · {APP_VERSION}", font=(UI, 12), text_color=COLOR_TEXT_SECONDARY)
+        version.pack(pady=(6, 0))
+        version.bind("<Button-1>", lambda e: self.version_tap())
+
+    # ------------------------------------------------------------ Personalization: which shapes and colors are offered
+    def own_pasta(self):
+        """All the shapes this computer has: the two hidden ones only once they are found."""
+        return [p for p in sync.ALL_PASTA if p in sync.PASTA or settings.get(p) is True]
+
+    @staticmethod
+    def shown_of(every, key):
+        off = settings.get(key)
+        on = [x for x in every if x not in (off if isinstance(off, list) else [])]
+        return on or list(every)
+
+    def shown_pasta(self):
+        return self.shown_of(self.own_pasta(), "hide_pasta")
+
+    def shown_colors(self):
+        return self.shown_of(range(len(sync.COLORS)), "hide_color")
+
+    def pick_window(self, kind, changed):
+        """The list of shapes or colors, each with its name and its switch. At least one stays on."""
+        pasta = kind == "pasta"
+        every = self.own_pasta() if pasta else list(range(len(sync.COLORS)))
+        key = "hide_pasta" if pasta else "hide_color"
+        title = t("pasta_title" if pasta else "color_title")
+        win = Window(self, title, "420x640")
+        win.grab_set()
+        head = ctk.CTkFrame(win, fg_color="transparent")
+        head.pack(fill="x", padx=20, pady=(18, 6))
+        ctk.CTkLabel(head, text=title, font=TITLE, text_color=COLOR_TEXT).pack(side="left")
+        count = ctk.CTkLabel(head, text="", text_color=COLOR_TEXT_SECONDARY)
+        count.pack(side="left", padx=12)
+        switches = {}
+        say = ctk.CTkLabel(win, text="", text_color=COLOR_TEXT, height=20)
+
+        def show():
+            on = self.shown_of(every, key)
+            count.configure(text=t("n_of", n=len(on), m=len(every)))
+            for x, s in switches.items():
+                s.select() if x in on else s.deselect()
+
+        def keep(off):
+            settings.save(**{key: off})
+            show()
+            changed()
+
+        def flip(x):
+            on = self.shown_of(every, key)
+            if on == [x]:
+                say.configure(text=t("min_one"))
+                return show()
+            say.configure(text="")
+            off = [y for y in every if y not in on]
+            keep(off + [x] if x in on else [y for y in off if y != x])
+        ctk.CTkButton(head, text=t("all"), width=60, fg_color="transparent", hover_color=COLOR_BORDER, text_color=COLOR_TEXT,
+                      command=lambda: (say.configure(text=""), keep([]))).pack(side="right")
+        ctk.CTkButton(win, text=t("done"), height=44, corner_radius=22, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER,
+                      text_color=COLOR_ON_PRIMARY, command=win.destroy).pack(side="bottom", fill="x", padx=20, pady=(4, 16))
+        say.pack(side="bottom")
+        body = ctk.CTkScrollableFrame(win, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=8)
+        for x in every:
+            r = ctk.CTkFrame(body, fg_color="transparent", height=52)
+            r.pack(fill="x", pady=2)
+            if pasta:
+                ctk.CTkLabel(r, image=ctk.CTkImage(look.pasta_image(x, sync.COLORS[0], 120), size=(44, 44)), text="", width=52).pack(side="left")
+            else:
+                ctk.CTkLabel(r, text="", width=30, height=30, corner_radius=15, fg_color=sync.COLORS[x]).pack(side="left", padx=11)
+            name = sync.ALL_PASTA_NAMES[sync.ALL_PASTA.index(x)] if pasta else t(f"col_{x}")
+            ctk.CTkLabel(r, text=name, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(side="left", padx=12)
+            switches[x] = self.switch(r, True, lambda x=x: flip(x))
+            switches[x].pack(side="right", padx=8)
+        show()
+        self._pick_switches = switches                           # for tests
+
+    # ------------------------------------------------------------ the two formats that have to be found
+    def version_tap(self):
+        """Five clicks in a row on the version: the panzerotto."""
+        now = time.time()
+        self._taps = self._taps + 1 if now - self._tapped < 1.5 else 1
+        self._tapped = now
+        if self._taps >= 5:
+            self._taps = 0
+            settings.save(panzerotto=True)
+            self.party("panzerotto", t("egg_panz_title"), t("egg_panz_text"))
+
+    def code_window(self, done):
+        """The thank-you code of a donation: the medaglione."""
+        win = Window(self, t("code_title"), "420x300")
+        win.grab_set()
+        ctk.CTkLabel(win, text=t("code_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(24, 8))
+        ctk.CTkLabel(win, text=t("code_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=340).pack(pady=(0, 12))
+        box = ctk.CTkEntry(win, placeholder_text="NSS-…", width=340, height=40)
+        box.pack()
+        say = ctk.CTkLabel(win, text="", text_color=COLOR_TEXT, wraplength=340)
+
+        def check(*_):
+            if not support.good_code(box.get()):
+                return say.configure(text=t("code_bad"))
+            settings.save(medaglione=True)
+            win.grab_release()
+            win.destroy()
+            self.party("medaglione", t("egg_med_title"), t("egg_med_text"), done)
+        ctk.CTkButton(win, text=t("redeem"), width=340, height=40, fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER,
+                      text_color=COLOR_ON_PRIMARY, command=check).pack(pady=(12, 0))
+        say.pack(pady=8)
+        box.bind("<Return>", check)
+        self._code = (win, box, say, check)                    # for tests
+
+    def party(self, pasta, title, text, then=None):
+        """A format was found: the animation goes on until "Claim"."""
+        win = Window(self, title, "380x390")
+
+        def claim():
+            win.grab_release()
+            win.destroy()
+            if then:
+                then()
+        win.protocol("WM_DELETE_WINDOW", claim)
+        words = ctk.CTkFrame(win, fg_color="transparent")
+
+        def show(open_):
+            if open_:
+                words.place(relx=.5, y=210, anchor="n")
+            else:
+                words.place_forget()
+        unlock_tk.Scene(win, pasta, COLOR_BG, win._get_window_scaling(), motion.allowed(), show).pack(pady=(14, 0))
+        ctk.CTkLabel(words, text=title, font=(UI, 20, "bold"), text_color=COLOR_TEXT, wraplength=340).pack(pady=(4, 4))
+        ctk.CTkLabel(words, text=text, text_color=COLOR_TEXT_SECONDARY, wraplength=340).pack()
+        ctk.CTkButton(words, text=t("redeem"), width=180, height=42, corner_radius=21, font=(UI, 15, "bold"), fg_color=COLOR_PRIMARY,
+                      hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, command=claim).pack(pady=(18, 0))
+        win.bind("<Escape>", lambda _e: claim())
+        self._party = win                                      # for tests
+
+    def star_window(self, parent, done):
+        """A star on GitHub, then the user name to look for it. done() is called when it was found."""
+        win = Window(self, t("star_title"), "420x400")
+        win.grab_set()
+        ctk.CTkLabel(win, text=t("star_title"), font=TITLE, text_color=COLOR_TEXT).pack(pady=(24, 8))
+        ctk.CTkLabel(win, text=t("star_text"), text_color=COLOR_TEXT_SECONDARY, wraplength=340).pack(pady=(0, 12))
+        ctk.CTkButton(win, text=t("star_open"), image=settings_icon("github", 18, "#FFFFFF"), width=300, height=40, corner_radius=20,
+                      fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, command=lambda: webbrowser.open(REPO)).pack()
+        user = ctk.CTkEntry(win, placeholder_text=t("star_user"), width=300, height=40)
+        user.pack(pady=10)
+        say = ctk.CTkLabel(win, text="", text_color=COLOR_TEXT, wraplength=340)
+        answer = []
+
+        def check(*_):
+            name = user.get().strip()
+            check_button.configure(state="disabled")
+            say.configure(text="\u2026")
+            answer.clear()
+
+            def ask():
+                try:
+                    answer.append("yes" if news.starred(name) else "no")
+                except (OSError, ValueError):
+                    answer.append("offline")
+            threading.Thread(target=ask, daemon=True).start()
+            wait()
+
+        def wait():
+            if not win.winfo_exists():
+                return
+            if not answer:
+                return win.after(100, wait)
+            if answer[0] == "yes":
+                settings.save(stellina=True)
+                win.grab_release()
+                win.destroy()
+                def then():
+                    if parent.winfo_exists():
+                        parent.grab_set()
+                        done()
+                self.party("stellina", t("star_done"), t("star_ok"), then)
+                return
+            say.configure(text=t("star_no" if answer[0] == "no" else "star_offline"))
+            check_button.configure(state="normal")
+        check_button = ctk.CTkButton(win, text=t("star_check"), width=300, height=40, fg_color=COLOR_INPUT, hover_color=COLOR_BORDER,
+                                     text_color=COLOR_TEXT, command=check)
+        check_button.pack()
+        say.pack(pady=8)
+        user.bind("<Return>", check)
 
     def _choose(self, title, options, current, apply):
         """Android-style list of choices with radio buttons (a small modal window)."""
@@ -1981,8 +2294,8 @@ class App(ctk.CTk):
         row = ctk.CTkFrame(foot, fg_color="transparent")
         row.pack(fill="x", pady=(10, 0))
         row.grid_columnconfigure((0, 1), weight=1, uniform="b")
-        soft = look.mix(tint, "#FFFFFF", .12)
-        ctk.CTkButton(row, text=t("edit_btn"), height=44, corner_radius=16, fg_color=soft, hover_color=look.mix(tint, "#FFFFFF", .2), text_color=COLOR_TEXT, font=(UI, 14, "bold"),
+        soft = look.mix(tint, look.TEXT, .12)
+        ctk.CTkButton(row, text=t("edit_btn"), height=44, corner_radius=16, fg_color=soft, hover_color=look.mix(tint, look.TEXT, .2), text_color=COLOR_TEXT, font=(UI, 14, "bold"),
                       command=lambda: self.entry_dialog(e["id"])).grid(row=0, column=0, sticky="ew", padx=(0, 5))
         ctk.CTkButton(row, text=t("delete_btn"), height=44, corner_radius=16, fg_color=tint, hover_color=soft, text_color=COLOR_PRIMARY_TEXT, font=(UI, 14, "bold"),
                       command=lambda: self.delete_entry(e["id"])).grid(row=0, column=1, sticky="ew", padx=(5, 0))
@@ -2096,8 +2409,8 @@ class App(ctk.CTk):
         outer = Window(self, t("dlg_title"), "600x740")
         old = self.entry(edit_id) or {}
         others = [e for e in self.vault.entries if e["id"] != edit_id]
-        look_ = {"pasta": old.get("pasta") or sync.least_used([e["pasta"] for e in others], sync.PASTA),
-                 "color": old.get("color", sync.least_used([e["color"] for e in others], range(len(sync.COLORS)))), "logo": old.get("logo")}
+        look_ = {"pasta": old.get("pasta") or sync.least_used([e["pasta"] for e in others], self.shown_pasta()),
+                 "color": old.get("color", sync.least_used([e["color"] for e in others], self.shown_colors())), "logo": old.get("logo")}
         foot = ctk.CTkFrame(outer, fg_color=COLOR_SIDEBAR, corner_radius=0)
         foot.pack(side="bottom", fill="x")
         win = ctk.CTkScrollableFrame(outer, fg_color="transparent")
@@ -2123,10 +2436,12 @@ class App(ctk.CTk):
             s_e.insert(0, prefill["site"])
             w_e.insert(0, prefill["url"])
 
+        looks = ctk.CTkFrame(win, fg_color="transparent")       # pasta and color
+
         def title(text):
-            ctk.CTkLabel(win, text=text, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(anchor="w", padx=FORM_X, pady=(16, 8))
+            ctk.CTkLabel(looks, text=text, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(anchor="w", padx=FORM_X, pady=(16, 8))
         title(t("pasta_title"))
-        grid = ctk.CTkFrame(win, fg_color="transparent")
+        grid = ctk.CTkFrame(looks, fg_color="transparent")
         grid.pack(fill="x", padx=FORM_X - 4)
         grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="p")
         shapes, colors = {}, {}
@@ -2140,21 +2455,43 @@ class App(ctk.CTk):
             for n, b in colors.items():
                 b.configure(border_color=COLOR_TEXT if n == look_["color"] else COLOR_BG)
             preview.configure(fg_color=look.tint(color), image=ctk.CTkImage(look.picture(look_, 120), size=(58, 58)))
-        for n, key in enumerate(sync.PASTA):
-            b = ctk.CTkButton(grid, text=sync.PASTA_NAMES[n], compound="top", width=120, height=98, corner_radius=12, hover_color=COLOR_BORDER,
-                              text_color=COLOR_TEXT, border_width=2, font=(UI, 12), command=lambda k=key: (look_.update(pasta=k), mark()))
+        def cell(n, key, command):
+            b = ctk.CTkButton(grid, text=sync.ALL_PASTA_NAMES[sync.ALL_PASTA.index(key)], compound="top", width=120, height=98, corner_radius=12,
+                              hover_color=COLOR_BORDER, text_color=COLOR_TEXT, border_width=2, font=(UI, 12), command=command)
             b.grid(row=n // 4, column=n % 4, padx=4, pady=4, sticky="ew")
-            shapes[key] = b
+            return b
+
+        def add(n, key):
+            shapes[key] = cell(n, key, lambda k=key: (look_.update(pasta=k), mark()))
+        wanted = self.shown_pasta()
+        offered = [p for p in sync.ALL_PASTA if p in wanted or p == look_["pasta"]]
+        for n, key in enumerate(offered):
+            add(n, key)
+        if settings.get("stellina") is not True and look_["pasta"] != "stellina":      # it comes with a star on GitHub
+            def got():
+                locked.destroy()
+                add(len(offered), "stellina")
+                look_.update(pasta="stellina", logo=None)
+                mark()
+            locked = cell(len(offered), "stellina", lambda: self.star_window(outer, got))
+            locked.configure(text="?  " + t("star_title"), fg_color=COLOR_SIDEBAR, border_color=COLOR_SIDEBAR, text_color=COLOR_TEXT_SECONDARY,
+                             image=ctk.CTkImage(look.pasta_image("stellina", "#6E6E6E", 120), size=(58, 58)))
+            self._locked_star = locked                           # for tests
         title(t("color_title"))
-        line = ctk.CTkFrame(win, fg_color="transparent")
+        line = ctk.CTkFrame(looks, fg_color="transparent")
         line.pack(anchor="w", padx=FORM_X - 4)
-        for n, c in enumerate(sync.COLORS):
+        hues = self.shown_colors()
+        inks = [n for n in range(len(sync.COLORS)) if n in hues or n == look_["color"]]
+        for at, n in enumerate(inks):
+            c = sync.COLORS[n]
             b = ctk.CTkButton(line, text="", width=48, height=48, corner_radius=24, fg_color=c, hover_color=c, border_width=3,
                               command=lambda n=n: (look_.update(color=n), mark()))
-            b.grid(row=n // 8, column=n % 8, padx=4, pady=4)
+            b.grid(row=at // 8, column=at % 8, padx=4, pady=4)
             colors[n] = b
         mark()
         self._shape_buttons, self._color_buttons = shapes, colors   # for tests
+        self._looks = looks
+        looks.pack(fill="x")
 
         icon_row = ctk.CTkFrame(win, fg_color="transparent")
         icon_row.pack(fill="x", padx=FORM_X, pady=(20, 16))
@@ -2206,13 +2543,13 @@ class App(ctk.CTk):
                 self.refresh()
                 outer.destroy()
 
-        ctk.CTkButton(icon_row, text=t("load_icon"), fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT, command=load_img).pack(side="right")
+        ctk.CTkButton(icon_row, text=t("load_icon"), fg_color=COLOR_BORDER, hover_color=look.HOVER, text_color=COLOR_TEXT, command=load_img).pack(side="right")
         drop = ctk.CTkButton(icon_row, text=t("logo_drop"), width=90, fg_color="transparent", text_color=COLOR_TEXT_SECONDARY, command=lambda: set_logo(None))
         if look_["logo"]:
             drop.pack(side="right", padx=(0, 8))
         foot.grid_columnconfigure(0, weight=2, uniform="f")
         foot.grid_columnconfigure(1, weight=3, uniform="f")
-        ctk.CTkButton(foot, text=t("cancel"), fg_color=COLOR_BORDER, hover_color="#4A4A48", text_color=COLOR_TEXT, height=48, corner_radius=16,
+        ctk.CTkButton(foot, text=t("cancel"), fg_color=COLOR_BORDER, hover_color=look.HOVER, text_color=COLOR_TEXT, height=48, corner_radius=16,
                       font=(UI, 15, "bold"), command=outer.destroy).grid(row=0, column=0, sticky="ew", padx=(FORM_X + 6, 6), pady=14)
         ctk.CTkButton(foot, text=t("save"), fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY, height=48, corner_radius=16,
                       font=(UI, 15, "bold"), command=save).grid(row=0, column=1, sticky="ew", padx=(6, FORM_X + 22), pady=14)
@@ -2228,8 +2565,11 @@ class App(ctk.CTk):
 
     def help_button(self):
         """Top left of the login screen."""
-        ctk.CTkButton(self, text=t("help"), image=settings_icon("help"), width=104, height=36, fg_color=COLOR_CARD, text_color=COLOR_TEXT,
-                      command=self.show_help).place(x=20, y=20)
+        b = ctk.CTkButton(self, text=t("help"), image=settings_icon("help", 18, OK_TEXT), width=88, height=34, corner_radius=17,
+                      font=(UI, 13, "bold"), fg_color=COLOR_CARD, border_width=2, border_color=OK_TEXT, text_color=OK_TEXT,
+                      command=self.show_help)
+        b.place(x=20, y=26)
+        b._text_label.grid_configure(pady=(0, 3))                 # Tk puts the word a little low in the pill
 
     def _help_page(self, title, text=""):
         """An empty page of the Help window, which opens if it is not there yet. Fill it, then call _help_fit()."""
@@ -2275,17 +2615,38 @@ class App(ctk.CTk):
 
     def show_help(self):
         f = self._help_page(t("help_title"))
-        for icon, title, need, command in (("password", "forgot_pw", "forgot_need", self.show_forgot),
-                                           ("authenticator", "lost_auth", "auth_need", self.show_lost_auth),
-                                           ("backup", "restore_title", "restore_need", self.show_restore))[:2 if self._first_run() else 3]:
-            b = ctk.CTkButton(f, text=t(title) + "\n" + t("need", x=t(need)), image=settings_icon(icon), anchor="w", width=400, height=68,
-                              fg_color=COLOR_CARD, text_color=COLOR_TEXT, border_width=1, corner_radius=8, font=(UI, 13),
-                              border_color=COLOR_PRIMARY_TEXT if icon == "backup" else COLOR_BORDER, command=command)
-            b._text_label.configure(justify="left", wraplength=int(320 * self._get_window_scaling()))
-            b.title = t(title)                                    # for tests
-            b.pack(pady=5)
+        for icon, color, title, need, command in (("authenticator", "#3F8F3A", "lost_auth", "auth_need", self.show_lost_auth),
+                                                  ("password", COLOR_PRIMARY, "forgot_pw", "forgot_need", self.show_forgot),
+                                                  ("backup", "#73BC47", "restore_title", "restore_need", self.show_restore))[:2 if self._first_run() else 3]:
+            self._help_row(f, icon, color, t(title), t("need", x=t(need)), command)
+        ctk.CTkButton(f, text=t("gh_guide"), image=settings_icon("github", 18, "#FFFFFF"), width=420, height=44, corner_radius=22, font=(UI, 14, "bold"),
+                      fg_color=COLOR_PRIMARY, hover_color=COLOR_PRIMARY_HOVER, text_color=COLOR_ON_PRIMARY,
+                      command=lambda: webbrowser.open(guide_url())).pack(pady=(8, 0))
         self.link_button(f, t("close"), self.close_help).pack(pady=(10, 0))
         self._help_fit()
+
+    def _help_row(self, parent, icon, color, title, need, command):
+        """One choice of the Help window: a colored circle with the icon, the title, what is needed, an arrow."""
+        k = 4
+        circle = Image.new("RGBA", (38 * k, 38 * k), look.rgb(color) + (0,))
+        ImageDraw.Draw(circle).ellipse((0, 0, 38 * k - 1, 38 * k - 1), fill=color)
+        sign = Image.open(asset(f"icons/{icon}.png")).getchannel("A").resize((20 * k, 20 * k), Image.LANCZOS)
+        circle.paste((255, 255, 255, 255), (9 * k, 9 * k), sign)
+        b = ctk.CTkButton(parent, text="", width=420, height=62, corner_radius=31, fg_color=COLOR_INPUT, hover_color=COLOR_INPUT, command=command)
+        b.title = title                                           # for tests
+        b.pack(pady=4)
+        parts = [ctk.CTkLabel(b, text="", image=ctk.CTkImage(circle, size=(38, 38)), width=38, height=38),
+                 ctk.CTkLabel(b, text=title, font=(UI, 14, "bold"), text_color=COLOR_TEXT, height=20),
+                 ctk.CTkLabel(b, text=need, font=(UI, 12), text_color=COLOR_TEXT_SECONDARY, height=16, wraplength=310, justify="left", anchor="w"),
+                 ctk.CTkLabel(b, text="\u203a", font=(UI, 22), text_color=COLOR_TEXT_SECONDARY, width=12, height=24)]
+        for part, place in zip(parts, (dict(x=12, rely=.5, anchor="w"), dict(x=62, y=13), dict(x=62, y=33), dict(relx=1.0, x=-20, rely=.5, anchor="e"))):
+            part.place(**place)
+        b.update_idletasks()                                      # a long "you need" goes on two lines: the row grows with it
+        b.configure(height=max(62, parts[2].winfo_reqheight() / b._get_widget_scaling() + 46))
+        for w in (b, *parts):
+            w.configure(cursor="hand2")
+        for part in parts:
+            part.bind("<Button-1>", lambda e: command())
 
     def _help_back(self, f):
         """Back: from a page about the backup to the restore page, otherwise to the list."""
@@ -2517,7 +2878,7 @@ class App(ctk.CTk):
             self.after(150, lambda: self.show_codes(codes, t("codes_new_title"), t("rc_text")))
         return self.ask_password(t("st_codes"), t("codes_new_text"), (), t("make_codes"), ok)
 
-    RESET_KEYS = ("lang", "autolock", "leave_lock", "browser", "grow", "drive_auto", "news", "news_at", "news_tag")
+    RESET_KEYS = ("lang", "autolock", "leave_lock", "browser", "grow", "hide_pasta", "hide_color", "drive_auto", "news", "news_at", "news_tag")
 
     def reset_settings(self):
         """Puts the settings back as at the start. The vault and the passwords stay."""

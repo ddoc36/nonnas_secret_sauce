@@ -6,6 +6,7 @@ about the vault. Nothing is downloaded or installed: the button opens the page o
 import json
 import re
 import time
+import urllib.error
 import urllib.request
 
 import gdrive
@@ -32,6 +33,30 @@ def due() -> bool:
     """More than a day since the last answer?"""
     at = settings.get("news_at")
     return not isinstance(at, (int, float)) or not 0 <= time.time() - at < EVERY
+
+
+def starred(user) -> bool:
+    """Is the project among the ones this GitHub user has starred? A public list; only the name goes to GitHub.
+    Raises OSError or ValueError. Waits for the network: call it from a thread."""
+    if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9-]{1,39}", user):
+        return False
+    for page in range(1, 11):
+        req = urllib.request.Request(f"https://api.github.com/users/{user}/starred?per_page=100&page={page}",
+                                     headers={"Accept": "application/vnd.github+json", "User-Agent": "NSS"})
+        try:
+            with gdrive._open(req, 15) as r:
+                repos = json.loads(r.read(1 << 22))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:                                     # no such user
+                return False
+            raise
+        if not isinstance(repos, list):
+            raise ValueError("unexpected answer")
+        if any(str(x.get("full_name", "")).lower() == "ddoc36/nonnas_secret_sauce" for x in repos if isinstance(x, dict)):
+            return True
+        if len(repos) < 100:
+            break
+    return False
 
 
 def latest() -> str:

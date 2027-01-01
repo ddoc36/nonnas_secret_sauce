@@ -7,11 +7,22 @@ from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 
-from sync import COLORS, PASTA
+from sync import ALL_PASTA, COLORS, PASTA
 
 BG, BAR, CARD, INPUT, BORDER = "#000000", "#161616", "#1C1C1B", "#262626", "#3A3A38"
 TEXT, TEXT2 = "#F4F4F2", "#C4C4C0"
 RED, RED_HOVER, RED_TEXT, GREEN, GREEN_TEXT = "#C83722", "#AC2F1D", "#FF8D78", "#2F6B45", "#8FCF5F"
+HOVER, OFF = "#4A4A48", "#5A5A57"                 # a grey button under the mouse, a switch that is off
+
+PALETTES = {
+    "dark": dict(BG=BG, BAR=BAR, CARD=CARD, INPUT=INPUT, BORDER=BORDER, TEXT=TEXT, TEXT2=TEXT2, RED_TEXT=RED_TEXT, GREEN_TEXT=GREEN_TEXT, HOVER=HOVER, OFF=OFF),
+    "light": dict(BG="#FAF5EF", BAR="#FFFFFF", CARD="#FFFFFF", INPUT="#F0E9E1", BORDER="#DDD2C5", TEXT="#1D1A18", TEXT2="#5F5751",
+                  RED_TEXT="#B02E1B", GREEN_TEXT="#2F7D2A", HOVER="#CFC2B3", OFF="#B8ADA1")}
+
+
+def set_theme(name):
+    """Light or dark, for everything drawn from now on."""
+    globals().update(PALETTES["light" if name == "light" else "dark"])
 
 
 def asset(name):
@@ -41,11 +52,15 @@ def tint(color, selected=False):
 def pasta_image(pasta, color, size):
     """One piece of pasta in this color. The PNG holds, in two channels, how it looks in black and in white: every other color
     lies between the two."""
-    im = Image.open(asset(f"pasta/{pasta if pasta in PASTA else PASTA[0]}.png")).convert("RGBA").resize((size, size), Image.LANCZOS)
+    pasta = pasta if pasta in ALL_PASTA else PASTA[0]
+    im = Image.open(asset(f"pasta/{pasta}.png")).convert("RGBA").resize((size, size), Image.LANCZOS)
     dark, light, _, alpha = im.split()
     span = ImageChops.subtract(light, dark)
     parts = [ImageChops.add(dark, span.point(lambda v, c=c: v * c // 255)) for c in rgb(color)]
-    return Image.merge("RGBA", (*parts, alpha))
+    out = Image.merge("RGBA", (*parts, alpha))
+    if pasta == "panzerotto":                                 # the filling keeps its own colors, whatever the account's is
+        out.alpha_composite(Image.open(asset("pasta/panzerotto_top.png")).convert("RGBA").resize((size, size), Image.LANCZOS))
+    return out
 
 
 def icon_image(b64):
