@@ -294,16 +294,26 @@ final class AutofillSupport {
         }
     }
 
+    /** Common browsers, in case one of them does not call itself a browser. */
+    private static final String[] KNOWN_BROWSERS = {"com.android.chrome", "com.brave.browser", "org.mozilla.firefox", "org.mozilla.focus", "com.microsoft.emmx",
+            "com.opera.browser", "com.sec.android.app.sbrowser", "com.duckduckgo.mobile.android", "com.vivaldi.browser", "com.kiwibrowser.browser"};
+
     /** The browsers on this phone: [{"id", "name", "nss": "on", "off" or ""}]. */
     static String browsers(Context c) {
         android.content.pm.PackageManager pm = c.getPackageManager();
         org.json.JSONArray list = new org.json.JSONArray();
         java.util.HashSet<String> seen = new java.util.HashSet<String>();
-        Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://")).addCategory(Intent.CATEGORY_BROWSABLE);
+        // a site nobody owns: an app that opens only its own pages (a phone operator's, say) does not answer
+        Intent web = new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://example.invalid/")).addCategory(Intent.CATEGORY_BROWSABLE);
+        java.util.HashSet<String> real = new java.util.HashSet<String>(java.util.Arrays.asList(KNOWN_BROWSERS));
         try {
+            // and among those, only the apps that call themselves browsers: a wallet with its own web view is not one
+            Intent app = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_BROWSER);
+            for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(app, android.content.pm.PackageManager.MATCH_ALL))
+                real.add(r.activityInfo.packageName);
             for (android.content.pm.ResolveInfo r : pm.queryIntentActivities(web, android.content.pm.PackageManager.MATCH_ALL)) {
                 String id = r.activityInfo.packageName;
-                if (id.equals(c.getPackageName()) || !seen.add(id)) continue;
+                if (id.equals(c.getPackageName()) || !real.contains(id) || !seen.add(id)) continue;
                 list.put(new org.json.JSONObject().put("id", id).put("name", String.valueOf(r.activityInfo.applicationInfo.loadLabel(pm))).put("nss", browserUses(c, id)));
             }
         } catch (Throwable t) { /* the list stays as it is */ }
