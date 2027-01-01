@@ -1896,8 +1896,8 @@ class App(ctk.CTk):
             section(t({"data": "sec_data", "pick": "st_pick"}.get(sub, "sec_reset")))
             if sub == "pick":
                 count = lambda on, every: t("n_of", n=len(on), m=len(every))
-                row("pantry", t("pasta_title"), count(self.shown_pasta(), self.own_pasta()), lambda: self.pick_window("pasta", redraw(lambda: None)))
-                row("edit", t("color_title"), count(self.shown_colors(), range(len(sync.COLORS))), lambda: self.pick_window("color", redraw(lambda: None)))
+                row("shape", t("pasta_title"), count(self.shown_pasta(), self.own_pasta()), lambda: self.pick_window("pasta", redraw(lambda: None)))
+                row("palette", t("color_title"), count(self.shown_colors(), range(len(sync.COLORS))), lambda: self.pick_window("color", redraw(lambda: None)))
             elif sub == "data":
                 row("export", t("st_export"), t("st_export_sub"), self.export_vault)
                 row("import", t("st_import"), t("st_import_sub"), self.show_restore)
@@ -1927,7 +1927,7 @@ class App(ctk.CTk):
         section(t("sec_news"))
         on = settings.get("news") is True
         row("bell", t("st_news"), t("st_news_on" if on else "st_news_off"), redraw(self.change_news), on)
-        row("reset", t("st_news_now"), t("st_news_have", v=APP_VERSION), lambda: self.news_check(by_hand=True))
+        row("refresh", t("st_news_now"), t("st_news_have", v=APP_VERSION), lambda: self.news_check(by_hand=True))
         section()
         row("export", t("sec_data"), t("st_data_sub"), lambda: go("data"))
         row("reset", t("sec_reset"), t("st_reset_sub"), lambda: go("reset"))
@@ -2302,12 +2302,17 @@ class App(ctk.CTk):
         body = ctk.CTkFrame(p, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=24, pady=(26, 6))
         pic = 150 if self._body.winfo_height() >= 540 * self._get_window_scaling() else 96            # in a low window the password line comes first
-        ctk.CTkLabel(body, image=ctk.CTkImage(look.picture(e, 288), size=(pic, pic)), text="").pack(anchor="w")
-        ctk.CTkLabel(body, text=e["site"] if len(e["site"]) <= 60 else e["site"][:59] + "…", font=(UI, 28, "bold"), text_color=COLOR_TEXT, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w", pady=(8, 2))
-        ctk.CTkLabel(body, text=self.use_line(e), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, wraplength=PANEL_WIDTH - 50, justify="left").pack(anchor="w")
+        picture = ctk.CTkLabel(body, image=ctk.CTkImage(look.picture(e, 288), size=(pic, pic)), text="")
+        picture.pack(anchor="w")
+        name = ctk.CTkLabel(body, text=e["site"] if len(e["site"]) <= 60 else e["site"][:59] + "…", font=(UI, 28, "bold"), text_color=COLOR_TEXT, wraplength=PANEL_WIDTH - 50, justify="left")
+        name.pack(anchor="w", pady=(8, 2))
+        used = ctk.CTkLabel(body, text=self.use_line(e), font=(UI, 14), text_color=COLOR_TEXT_SECONDARY, wraplength=PANEL_WIDTH - 50, justify="left")
+        used.pack(anchor="w")
+        labels = []
 
         def line(label, value, command, limit=26):                 # short enough to leave room for the small button beside it
-            ctk.CTkLabel(body, text=label, font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, height=18).pack(anchor="w", pady=(14, 0))
+            labels.append(ctk.CTkLabel(body, text=label, font=(UI, 13), text_color=COLOR_TEXT_SECONDARY, height=18))
+            labels[-1].pack(anchor="w", pady=(14, 0))
             b = ctk.CTkButton(body, text=value if len(value) <= limit else value[:limit - 1] + "…", fg_color=tint, hover_color=soft, text_color=COLOR_TEXT, font=(UI, 16), anchor="w", height=32,
                               corner_radius=0, border_spacing=0, command=command)
             b.pack(fill="x", padx=(0, 0))
@@ -2321,6 +2326,25 @@ class App(ctk.CTk):
         if e["user"]:
             copy_user = lambda: self.copy(e["user"], "toast_user", wipe=False)
             self._panel_copy = small("copy", t("copy"), line(t("username"), e["user"], copy_user), copy_user)
+        def tighten():
+            used.pack_forget()
+            body.pack_configure(pady=(12, 0))
+            for w in labels:
+                w.pack_configure(pady=0)
+            self._copy_btn.configure(height=40)
+            row.pack_configure(pady=(6, 0))
+            for b in row.winfo_children():
+                b.configure(height=34)
+            foot.pack_configure(pady=(0, 10))
+
+        def fit():
+            """Everything above the buttons: when it is too tall the picture gets smaller, then it goes, then the rest closes up."""
+            for step in (lambda: picture.configure(image=ctk.CTkImage(look.picture(e, 288), size=(56, 56))),
+                         picture.pack_forget, lambda: name.configure(font=(UI, 20, "bold")), tighten, None):
+                self.update_idletasks()
+                if step is None or body.winfo_reqheight() <= body.winfo_height():
+                    return
+                step()
         hidden = "•" * 12
         pw = line(t("password"), hidden, lambda: self.copy_password(e["id"]))
         eye = small("eye", t("show_pw"), pw)
@@ -2333,8 +2357,11 @@ class App(ctk.CTk):
             pw.configure(text=text if show else hidden)
             pw._text_label.configure(wraplength=int((PANEL_WIDTH - 130) * self._get_window_scaling()), justify="left") if pw._text_label else None
             set_icon(eye, *(("eye_off", t("hide_pw")) if show else ("eye", t("show_pw"))))
+            fit()                                                # a long password takes more lines
         eye.configure(command=toggle)
+        fit()
         self._panel_pw, self._panel_eye = pw, eye                 # for tests
+        self._panel_body = body
 
     def copy(self, text, title_key, wipe=True):
         self.to_clipboard(text, wipe)
@@ -2425,10 +2452,15 @@ class App(ctk.CTk):
         w_e = self.field(win, t("site_web_ph"), label=t("site_web"))
         u_e = self.field(win, "", label=t("user_email"))
         p_e = self.field(win, "", secret=True, label=t("password"))
+        die = ctk.CTkButton(p_e.master, text="", width=48, height=p_e.cget("height"), corner_radius=12, fg_color=COLOR_SIDEBAR, hover_color=COLOR_BORDER,
+                            command=lambda: (p_e.delete(0, "end"), p_e.insert(0, vt.generate_password())))
+        set_icon(die, "dice", t("generate"))
+        die.pack(side="right", padx=(8, 0), before=p_e.master.pack_slaves()[0])
+        p_e.eye.place_configure(in_=p_e)                  # the eye stays inside the box, not over the die
+        p_e.eye.lift()
+        self._die = die                                   # for tests
         if not old.get("pass"):
             p_e.eye.invoke()                                  # a password that is already there stays hidden; a new one is shown while it is typed
-        ctk.CTkButton(win, text=t("generate"), fg_color="transparent", hover_color=COLOR_BORDER, text_color=COLOR_TEXT_SECONDARY, height=32,
-                      command=lambda: (p_e.delete(0, "end"), p_e.insert(0, vt.generate_password()))).pack(anchor="e", padx=FORM_X)
         for box, value in ((s_e, old.get("site")), (w_e, old.get("url")), (u_e, old.get("user")), (p_e, old.get("pass"))):
             if value:
                 box.insert(0, value)
@@ -2440,11 +2472,18 @@ class App(ctk.CTk):
 
         def title(text):
             ctk.CTkLabel(looks, text=text, font=(UI, 15, "bold"), text_color=COLOR_TEXT).pack(anchor="w", padx=FORM_X, pady=(16, 8))
-        title(t("pasta_title"))
-        grid = ctk.CTkFrame(looks, fg_color="transparent")
+        chosen = ctk.CTkLabel(looks, text="", font=(UI, 15, "bold"), text_color=COLOR_TEXT)      # only the name of the chosen shape
+        chosen.pack(anchor="w", padx=FORM_X, pady=(16, 8))
+        grid = ctk.CTkScrollableFrame(looks, orientation="horizontal", height=156, fg_color="transparent")    # two rows that scroll sideways
         grid.pack(fill="x", padx=FORM_X - 4)
-        grid.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="p")
         shapes, colors = {}, {}
+
+        def roll(event):                                          # the wheel over the shapes moves them, not the whole window
+            grid._parent_canvas.xview_scroll(-1 if event.delta > 0 else 1, "units")
+            return "break"
+        grid._parent_canvas.configure(xscrollincrement=36)
+        grid._parent_canvas.bind("<MouseWheel>", roll)
+        grid.bind("<MouseWheel>", roll)
 
         def mark():
             color = sync.COLORS[look_["color"]]
@@ -2455,10 +2494,12 @@ class App(ctk.CTk):
             for n, b in colors.items():
                 b.configure(border_color=COLOR_TEXT if n == look_["color"] else COLOR_BG)
             preview.configure(fg_color=look.tint(color), image=ctk.CTkImage(look.picture(look_, 120), size=(58, 58)))
+            chosen.configure(text=t("logo_ok") if look_["logo"] else sync.ALL_PASTA_NAMES[sync.ALL_PASTA.index(look_["pasta"])])
+
         def cell(n, key, command):
-            b = ctk.CTkButton(grid, text=sync.ALL_PASTA_NAMES[sync.ALL_PASTA.index(key)], compound="top", width=120, height=98, corner_radius=12,
-                              hover_color=COLOR_BORDER, text_color=COLOR_TEXT, border_width=2, font=(UI, 12), command=command)
-            b.grid(row=n // 4, column=n % 4, padx=4, pady=4, sticky="ew")
+            b = ctk.CTkButton(grid, text="", width=72, height=70, corner_radius=14, hover_color=COLOR_BORDER, border_width=2, command=command)
+            b.grid(row=n % 2, column=n // 2, padx=4, pady=4)
+            b.bind("<MouseWheel>", roll)
             return b
 
         def add(n, key):
@@ -2474,7 +2515,7 @@ class App(ctk.CTk):
                 look_.update(pasta="stellina", logo=None)
                 mark()
             locked = cell(len(offered), "stellina", lambda: self.star_window(outer, got))
-            locked.configure(text="?  " + t("star_title"), fg_color=COLOR_SIDEBAR, border_color=COLOR_SIDEBAR, text_color=COLOR_TEXT_SECONDARY,
+            locked.configure(text="?", compound="left", font=(UI, 18, "bold"), fg_color=COLOR_SIDEBAR, border_color=COLOR_SIDEBAR, text_color=COLOR_TEXT_SECONDARY,
                              image=ctk.CTkImage(look.pasta_image("stellina", "#6E6E6E", 120), size=(58, 58)))
             self._locked_star = locked                           # for tests
         title(t("color_title"))
@@ -2489,6 +2530,9 @@ class App(ctk.CTk):
             b.grid(row=at // 8, column=at % 8, padx=4, pady=4)
             colors[n] = b
         mark()
+        at = offered.index(look_["pasta"]) // 2 if look_["pasta"] in offered else 0
+        columns = (len(offered) + 2) // 2
+        outer.after(120, lambda: grid.winfo_exists() and grid._parent_canvas.xview_moveto(max(0, at - 2) / columns))     # the chosen one is in sight
         self._shape_buttons, self._color_buttons = shapes, colors   # for tests
         self._looks = looks
         looks.pack(fill="x")
