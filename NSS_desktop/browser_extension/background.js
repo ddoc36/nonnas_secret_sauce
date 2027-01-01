@@ -122,7 +122,9 @@ async function fromExtension(msg, tab) {
     case "theme": {                                                                 // what NSS looks like now; closed NSS: as last time
       const r = await ask({ op: "theme" });
       if (r.ok && r.theme) await chrome.storage.local.set({ theme: r.theme });
-      return { ok: true, theme: (await chrome.storage.local.get("theme")).theme ?? "dark" };
+      if (r.ok && ["en", "it"].includes(r.lang)) await chrome.storage.local.set({ lang: r.lang });
+      const kept = await chrome.storage.local.get(["theme", "lang"]);
+      return { ok: true, theme: kept.theme ?? "dark", lang: kept.lang };
     }
     case "size": case "close": tell({ op: msg.op, height: msg.height }); return { ok: true };
   }
