@@ -69,7 +69,7 @@ btn(app, "+ ADD YOUR FIRST ACCOUNT").invoke(); pump(app)
 dlg = next(w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel))
 btn(dlg, "SAVE").invoke(); assert msgs.pop()[0] == "showwarning"             # sito mancante
 entry(dlg, "Website name").insert(0, "GitHub"); entry(dlg, "Username or email").insert(0, "mario@example.com")
-btn(dlg, "GENERATE PASSWORD").invoke(); pw = entry(dlg, "Password").get(); assert len(pw) == 20
+app._die.invoke(); pw = entry(dlg, "Password").get(); assert len(pw) == 20
 assert not entry(dlg, "Password").state["hidden"]                               # a new password is shown while it is chosen
 shot(app, "4_dialog"); btn(dlg, "SAVE").invoke(); pump(app)
 app.vault.entries.append({"site": "Netflix", "user": "famiglia@example.com", "pass": "x", "logo": None}); app.persist(); app.refresh()
@@ -119,7 +119,7 @@ app.selected = gh; app.refresh(); btn(app.panel, "EDIT").invoke(); pump(app)
 dlg = [w for w in app.winfo_children() if isinstance(w, ctk.CTkToplevel)][-1]
 assert entry(dlg, "Website name").get() == "GitHub" and entry(dlg, "Password").get() == pw
 p_e = entry(dlg, "Password"); assert p_e.state["hidden"] and p_e._entry.cget("show") == "•"      # a saved password does not show by itself
-btn(dlg, "GENERATE PASSWORD").invoke(); assert p_e._entry.cget("show") == "•" and p_e.get() != pw; p_e.delete(0, "end"); p_e.insert(0, pw)
+app._die.invoke(); assert p_e._entry.cget("show") == "•" and p_e.get() != pw; p_e.delete(0, "end"); p_e.insert(0, pw)
 p_e.eye.invoke(); assert p_e._entry.cget("show") == ""; p_e.eye.invoke()
 entry(dlg, "Website address (optional)").insert(0, "https://www.GitHub.com/login")
 assert list(app._shape_buttons) == sync.PASTA; app._shape_buttons["farfalle"].invoke(); app._color_buttons[6].invoke(); shot(app, "4c_picker")
