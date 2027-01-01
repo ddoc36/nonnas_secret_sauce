@@ -5,22 +5,26 @@ import {
 } from "./vault.js";
 import { LANGS, getLang, initLang, setLang, t } from "./i18n.js";
 import { cleanUser, findLogin, normHost, siteMatches, suggestName } from "./match.js";
-import { COLORS, PASTA, PASTA_NAMES, countUse, fills, leastUsed, ranking, uses } from "./sync.js";
+import { ALL_PASTA, ALL_PASTA_NAMES, COLORS, PASTA, countUse, fills, leastUsed, ranking, uses } from "./sync.js";
 import { pastaSvg, ruotaSvg } from "./pasta.js";
 import { DriveError, DriveSync } from "./drive.js";
 import { sauceRise } from "./sauce.js";
 import { marea } from "./marea.js";
 import { ICONS } from "./icons.js";
 import * as eggs from "./eggs.js";
+import { vault as partyVault } from "./festa.js";
 
 const KEY = "dnm_vault_v2";                 // encrypted vault, in the browser's localStorage
 const LOCK_KEY = "dnm_autolock";
 const GROW_KEY = "nss_grow";                // "off": all the tiles are equal
+const HIDE_PASTA = "nss_hide_pasta", HIDE_COLOR = "nss_hide_color";    // what "Personalization" switched off (JSON lists)
 const AUTO_KEY = "nss_drive_auto";          // "off": Google Drive only with "Sync now"
 const DEVICE_KEY = "nss_device";            // a random name, for the counters of this phone
 const NEWS_KEY = "nss_news";                // "on" or "off": a notice when a new version is out (missing: never asked)
 const NEWS_AT = "nss_news_at", NEWS_TAG = "nss_news_tag";      // when GitHub answered, and the last release it named
 const PAYPAL = "https://www.paypal.com/donate/?hosted_button_id=39GDXY6BY2QYQ";  // for example "https://paypal.me/yourname" (everybody can read it). Empty: no donation button anywhere
+// The public part of the key that signs the thank-you codes (the computer has the same in support.py). Empty: no place for a code.
+const CODE_KEY = "";
 const PAY_AT = "nss_pay_at";                // when the weekly donation notice was last shown
 const SVG_NS = "http://www.w3.org/2000/svg";
 const AUTOLOCK = { 1: 60, 5: 300, 10: 600, 15: 900, 30: 1800, off: 0 };   // key -> seconds of inactivity (off: never, after a warning)
@@ -64,6 +68,40 @@ const withEye = (inp) => {                   // password box with a show / hide 
 };
 let goBack = null;                           // what Android's Back button does on this screen (first run)
 const mount = (...nodes) => { goBack = null; document.getElementById("app").replaceChildren(...nodes); document.body.classList.toggle("in-setup", !!document.querySelector("#app > .setup")); };
+
+// Light or dark: the round sun and moon button at the top right.
+const isLight = () => document.documentElement.dataset.theme === "light";
+function applyTheme() {
+  document.querySelector('meta[name="theme-color"]').content = isLight() ? "#FAF5EF" : "#000000";
+  document.querySelector('meta[name="color-scheme"]').content = isLight() ? "light" : "dark";
+  window.DNMNative?.setTheme?.(isLight());                  // Android's own bars and the box under a login field follow
+}
+function themeButton(cls = "") {
+  const b = h("button", { type: "button", class: `theme ${cls}` });
+  const draw = () => {
+    b.setAttribute("aria-label", t(isLight() ? "theme_dark" : "theme_light"));
+    b.replaceChildren(h("span", {}, iconSpan(isLight() ? "sun" : "moon").firstElementChild));
+  };
+  b.addEventListener("theme", draw);
+  b.addEventListener("click", () => {
+    if (isLight()) delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = "light";
+    try { localStorage.setItem("nss_theme", isLight() ? "light" : "dark"); } catch {}
+    applyTheme(); draw();
+  });
+  draw();
+  return b;
+}
+applyTheme();
+// Changed in the other window (the app, or the autofill sheet over the browser): this one follows at once.
+function followTheme() {
+  let light; try { light = localStorage.getItem("nss_theme") === "light"; } catch { return; }
+  if (light === isLight()) return;
+  if (light) document.documentElement.dataset.theme = "light"; else delete document.documentElement.dataset.theme;
+  applyTheme();
+  document.querySelectorAll("button.theme").forEach((b) => b.dispatchEvent(new Event("theme")));
+}
+addEventListener("storage", followTheme);
+document.addEventListener("visibilitychange", followTheme);
 const pause = (ms = 40) => new Promise((r) => setTimeout(r, ms));    // lets the screen repaint before Argon2 runs
 const errText = (e, fallback) => (e instanceof VaultError ? t("err_" + e.message) : fallback);
 
@@ -123,7 +161,6 @@ function opened(v) {
   seen = load();
   sizes = null;
   fresh = true;
-  tip = 1 + Math.floor(Math.random() * TIP_COUNT);
   lastActivity = Date.now();
   newsHidden = payOpen = false;              // "Later" lasts until NSS is opened again
   newsCheck();
@@ -372,11 +409,11 @@ window.nssBack = () => {
 document.addEventListener("visibilitychange", () => away(document.hidden));
 const savedAutolock = () => { try { const v = localStorage.getItem(LOCK_KEY); return v in AUTOLOCK ? v : "5"; } catch { return "5"; } };
 
-function langSelect(cls = "") {
-  const s = h("select", { class: cls, "aria-label": t("lang_aria"), onchange: (e) => changeLanguage(e.target.value) },
-    ...Object.entries(LANGS).map(([v, name]) => h("option", { value: v }, name)));
-  s.value = getLang();
-  return s;
+// The language: a filled circle as large as the sun and moon one. A tap changes to the other language.
+function langButton(cls = "") {
+  const other = Object.keys(LANGS).find((code) => code !== getLang());
+  return h("button", { type: "button", class: `lang ${cls}`, "aria-label": `${t("lang_aria")}: ${LANGS[other]}`, onclick: () => changeLanguage(other) },
+    h("span", {}, getLang().toUpperCase()));
 }
 
 function changeLanguage(code) {
@@ -606,7 +643,6 @@ function potSvg({ ladle = false, width = 250 } = {}) {
 </svg>`;
 }
 const potNode = (opts) => { const w = h("div", { class: "pot-wrap" }); w.innerHTML = potSvg(opts); return w; };   // static, trusted markup
-const TIP_COUNT = 12;
 const COOK_MIN_MS = 1200;                    // long enough not to flash; the tip waits under the accounts
 
 function showCooking() {                     // overlay: the typed values underneath stay untouched
@@ -676,7 +712,7 @@ function loginScreen() {
       h("div", { class: "stack" }, withEye(pw), boxes.el, go, btn(t("help"), "link", () => helpWindow()), btn(t("cancel"), "link", leaveOverlay))));
     return;
   }
-  mount(helpButton(() => helpWindow()), langSelect("lang"), h("div", { class: "center login reveal" },
+  mount(helpButton(() => helpWindow()), themeButton("corner"), langButton("corner"), h("div", { class: "center login reveal" },
     logoStage(),
     h("div", { class: "brand" }, "NSS"),
     h("div", { class: "subtitle" }, "Nonna's Secret Sauce"),
@@ -690,6 +726,87 @@ const iconSpan = (icon) => {                  // static, trusted markup
   s.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[icon]}</svg>`;
   return s;
 };
+const REPO = "https://github.com/ddoc36/nonnas_secret_sauce";
+const guideUrl = () => REPO + (getLang() === "it" ? "/blob/main/README.it.md" : "#readme");
+/** The browser of the phone opens it: the app itself never leaves its own page. */
+function openGitHub(url) {
+  if (native()?.openGitHub) { try { native().openGitHub(url); } catch { /* nothing to do */ } } else window.open(url, "_blank", "noopener");
+}
+// ------------------------------------------------------------------ the two formats that have to be found
+const found = (p) => { try { return localStorage.getItem("nss_" + p) === "1"; } catch { return false; } };
+const unlock = (p) => { try { localStorage.setItem("nss_" + p, "1"); } catch { /* it stays for this time only */ } };
+let taps = 0, tapped = 0;
+/** Five taps in a row on the version: the panzerotto. */
+function versionTap() {
+  const now = Date.now();
+  taps = now - tapped < 1500 ? taps + 1 : 1;
+  tapped = now;
+  if (taps < 5) return;
+  taps = 0;
+  unlock("panzerotto");
+  party("panzerotto", t("egg_panz_title"), t("egg_panz_text"));
+}
+/** A format was found: the animation goes on until "Claim". */
+function party(pasta, title, text) {
+  return dialog((d, done) => {
+    d.classList.add("egg");
+    let scene = partyVault(pasta);
+    d.append(h("div", { class: "sheet" }, scene, h("div", { class: "egg-after" }, h("h2", {}, title), h("p", {}, text),
+      btn(t("redeem"), "primary", () => done(true)))));
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const words = d.querySelector(".egg-after");
+    const again = setInterval(() => {                    // from the start: the lock alone, the words after it opens
+      const next = partyVault(pasta); scene.replaceWith(next); scene = next;
+      words.classList.remove("egg-after"); void words.offsetWidth; words.classList.add("egg-after");
+    }, 6000);
+    d.addEventListener("close", () => clearInterval(again));
+  });
+}
+/** Is the project among the ones this GitHub user has starred? The phone asks GitHub: only the name goes there. */
+const hasStar = async (user) => (await appCall((key) => native().starred(key, user), 60000)) === "yes";
+/** A window to get the stelline: a star on GitHub, then the name to look for it. True when it was found. */
+function starDialog() {
+  return dialog((d, done) => {
+    const user = input(t("star_user"), "text", { autocapitalize: "none", autocomplete: "off", spellcheck: "false" });
+    const say = h("p", { role: "status" });
+    const check = btn(t("star_check"), "primary big", async () => {
+      const name = user.value.trim();
+      if (!/^[A-Za-z0-9-]{1,39}$/.test(name)) { say.textContent = t("star_no"); return; }
+      check.disabled = true; say.textContent = "…";
+      try {
+        if (await hasStar(name)) { unlock("stellina"); await party("stellina", t("star_done"), t("star_ok")); return done(true); }
+        say.textContent = t("star_no");
+      } catch { say.textContent = t("star_offline"); }
+      check.disabled = false;
+    });
+    d.append(h("div", { class: "sheet" }, h("h2", {}, t("star_title")), h("p", {}, t("star_text")),
+      h("div", { class: "stack" }, h("button", { type: "button", class: "guide", onclick: () => openGitHub(REPO) }, iconSpan("github"), t("star_open")), user, check),
+      say, btn(t("close"), "link", () => done(false))));
+  });
+}
+/** Is this the thank-you code of a donation, "NSS-<reference>.<signature>"? Checked on the phone, without internet. */
+async function goodCode(text) {
+  const m = /^NSS-([A-Z0-9]{4,24})\.([A-Za-z0-9_-]{86})$/.exec(text.replace(/\s+/g, ""));
+  if (!m || !CODE_KEY) return false;
+  const raw = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+  try {
+    const key = await crypto.subtle.importKey("raw", raw(CODE_KEY), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw(m[2]), new TextEncoder().encode("nss-donazione-1|" + m[1]));
+  } catch { return false; }
+}
+/** The window for the code: the medaglione. True when the code was good. */
+function codeDialog() {
+  return dialog((d, done) => {
+    const code = input(t("code_field"), "text", { autocapitalize: "off", autocomplete: "off", spellcheck: "false", maxlength: 200 });
+    const say = h("p", { role: "status" });
+    const check = btn(t("redeem"), "primary big", async () => {
+      if (!(await goodCode(code.value))) { say.textContent = t("code_bad"); return; }
+      unlock("medaglione"); await party("medaglione", t("egg_med_title"), t("egg_med_text")); done(true);
+    });
+    d.append(h("div", { class: "sheet" }, h("h2", {}, t("code_title")), h("p", {}, t("code_text")),
+      h("div", { class: "stack" }, code, check), say, btn(t("close"), "link", () => done(false))));
+  });
+}
 const helpButton = (onclick) => h("button", { type: "button", class: "help", onclick }, iconSpan("help"), t("help"));
 const closeDialogs = () => document.querySelectorAll("dialog").forEach((d) => d.close());
 
@@ -732,10 +849,12 @@ function helpWindow(first = "menu", found = null) {
 
     function menu() {
       src = found;
-      const opt = (icon, title, need, go) => h("button", { type: "button", class: "opt" + (icon === "backup" ? " hot" : ""), onclick: go }, iconSpan(icon),
+      const opt = (icon, title, need, go) => h("button", { type: "button", class: `opt dot ${icon}`, onclick: go }, iconSpan(icon),
         h("span", { class: "st-text" }, h("span", { class: "st-title" }, t(title)), h("span", { class: "st-sub" }, t("need", { x: t(need) }))));
-      page(t("help_title"), opt("password", "forgot_pw", "forgot_need", forgot), opt("authenticator", "lost_auth", "auth_need", lostAuth),
-        autofillCtx() || found ? null : opt("backup", "restore_title", "restore_need", restore), btn(t("close"), "link", () => done(null)));
+      page(t("help_title"), opt("authenticator", "lost_auth", "auth_need", lostAuth), opt("password", "forgot_pw", "forgot_need", forgot),
+        autofillCtx() || found ? null : opt("backup", "restore_title", "restore_need", restore),
+        autofillCtx() ? null : h("button", { type: "button", class: "guide", onclick: () => openGitHub(guideUrl()) }, iconSpan("github"), t("gh_guide")),
+        btn(t("close"), "link", () => done(null)));
     }
 
     function lostAuth() {
@@ -929,7 +1048,7 @@ function setupPage({ step = 0, total = 0, back = null, lang = false }, ...kids) 
   mount(h("div", { class: "setup" },
     h("div", { class: "setup-top" }, back ? btn("‹ " + t("back"), "link", back) : h("span"),
       total ? h("div", { class: "prog" }, ...Array.from({ length: total }, (_, i) => h("i", { class: i < step ? "on" : "" })), h("span", {}, t("step_of", { n: step, m: total })))
-        : lang ? langSelect() : null),
+        : lang ? h("div", { class: "setup-end" }, langButton(), themeButton()) : null),
     h("div", { class: "setup-mid reveal" }, ...kids)));
   goBack = back;
   scrollTo(0, 0);
@@ -1199,7 +1318,7 @@ function page(here, ...content) {
   const line = (icon) => iconSpan(icon).firstElementChild;
   mount(h("div", { class: `page ${here}` },
     h("header", { class: "top" }, h("img", { src: "icons/icon-192.png", alt: "", width: 48, height: 48 }),
-      h("div", {}, h("h1", {}, "NSS"), h("span", { id: "sub" }))),
+      h("div", {}, h("h1", {}, "NSS"), h("span", { id: "sub" })), langButton(), themeButton()),
     ...content),
   h("nav", { class: "nav" },
     tab("pantry", t("nav_pantry"), line("pantry"), () => mainScreen(true), here === "pantry"),
@@ -1228,12 +1347,19 @@ function slidePage(side) {
   document.querySelectorAll(".page > :not(.top)").forEach((x) => glide(x, [{ opacity: 0, transform: `translateX(${side * 22}px)` }, { opacity: 1, transform: "none" }], 180));
   glide(document.querySelector(".tab[aria-current] .pill"), [{ transform: "scaleX(.55)" }, { transform: "none" }], 180);
 }
-let fresh = false, tip = 1;                  // fresh: just unlocked, the tiles arrive one after the other; tip: Nonna's tip of this time
+let fresh = false;                           // fresh: just unlocked, the tiles arrive one after the other
 function pantry() {
   const search = input(t("search_ph"), "search", { value: query, enterkeyhint: "search" });
   search.addEventListener("input", () => { query = search.value; refresh(200); });
-  page("pantry", h("label", { class: "find" }, iconSpan("search"), search), h("section", { id: "news", class: "news", role: "status", hidden: true }), h("section", { id: "pay", class: "news calm", hidden: true }), h("main", { id: "tiles" }),
-    h("p", { class: "tip" }, h("b", {}, t("tip_label")), h("span", {}, t("tip_" + tip))));
+  page("pantry", h("section", { id: "news", class: "news", role: "status", hidden: true }), h("section", { id: "pay", class: "news calm", hidden: true }), h("main", { id: "tiles" }),
+    h("button", { type: "button", class: "ghfoot", onclick: () => openGitHub(REPO) }, iconSpan("github"), t("gh_home")));
+  // the search is only a lens until it is touched; it stays open while there is something written in it
+  const top = document.querySelector(".top"), wide = (on) => top.classList.toggle("searching", on);
+  top.querySelector("button.lang").before(h("label", { class: "find" }, iconSpan("search"), search));
+  search.addEventListener("focus", () => wide(true));
+  search.addEventListener("blur", () => wide(!!search.value));
+  search.addEventListener("keydown", (e) => { if (e.key === "Escape") { search.value = query = ""; search.blur(); refresh(200); } });
+  wide(!!query);
   refresh();
   drawNews();
 }
@@ -1420,22 +1546,30 @@ function entryDialog(id = null, prefill = null) {
     if (!old?.pass) passBox.lastChild.click();                   // a password that is already there stays hidden; a new one is shown while it is typed
     const look = {
       logo: old?.logo ?? null,
-      pasta: old?.pasta ?? leastUsed(vault.entries.map((e) => e.pasta), PASTA),
-      color: old?.color ?? leastUsed(vault.entries.map((e) => e.color), COLORS.map((_, i) => i)),
+      pasta: old?.pasta ?? leastUsed(vault.entries.map((e) => e.pasta), shownPasta()),
+      color: old?.color ?? leastUsed(vault.entries.map((e) => e.color), shownColors()),
     };
     const art = tint(h("span", { class: "art" }), look), what = h("p", {}), drop = btn(t("logo_drop"), "small", () => { look.logo = null; draw(); });
-    const shapes = PASTA.map((p, i) => h("button", { type: "button", class: "shape", "aria-label": PASTA_NAMES[i], title: PASTA_NAMES[i],
-      onclick: () => { look.pasta = p; look.logo = null; draw(); } }, pastaSvg(p)));
-    const colors = COLORS.map((_, i) => tint(h("button", { type: "button", class: "color", "aria-label": t("color_n", { n: i + 1 }),
+    const wanted = shownPasta(), offered = ALL_PASTA.filter((p) => wanted.includes(p) || p === look.pasta);
+    const shape = (p) => { const name = ALL_PASTA_NAMES[ALL_PASTA.indexOf(p)];
+      return h("button", { type: "button", class: "shape", "data-pasta": p, "aria-label": name, title: name,
+        onclick: () => { look.pasta = p; look.logo = null; draw(); } }, pastaSvg(p)); };
+    const shapes = offered.map(shape);
+    // the star that is not there yet: it comes with a star on GitHub
+    const locked = found("stellina") || look.pasta === "stellina" ? null : h("button", { type: "button", class: "shape locked", "aria-label": t("star_title"), title: t("star_title"),
+      onclick: async () => { if (await starDialog()) { const x = shape("stellina"); locked.replaceWith(x); shapes.push(x); look.pasta = "stellina"; look.logo = null; draw(); } } },
+      pastaSvg("stellina"), h("b", { "aria-hidden": "true" }, "?"));
+    const hues = shownColors(), inks = COLORS.map((_, i) => i).filter((i) => hues.includes(i) || i === look.color);
+    const colors = inks.map((i) => tint(h("button", { type: "button", class: "color", "aria-label": t("col_" + i), title: t("col_" + i),
       onclick: () => { look.color = i; draw(); } }), { color: i }));
     const box = tint(h("div", { class: "account" }), look);
     const draw = () => {
       art.replaceChildren(picture(look));
       tint(art, look); tint(box, look);
-      what.textContent = look.logo ? t("logo_ok") : PASTA_NAMES[PASTA.indexOf(look.pasta)];
+      what.textContent = look.logo ? t("logo_ok") : ALL_PASTA_NAMES[ALL_PASTA.indexOf(look.pasta)];
       drop.hidden = !look.logo;
-      shapes.forEach((x, i) => x.setAttribute("aria-pressed", String(!look.logo && PASTA[i] === look.pasta)));
-      colors.forEach((x, i) => x.setAttribute("aria-pressed", String(i === look.color)));
+      shapes.forEach((x) => x.setAttribute("aria-pressed", String(!look.logo && x.dataset.pasta === look.pasta)));
+      colors.forEach((x, n) => x.setAttribute("aria-pressed", String(inks[n] === look.color)));
     };
     const save = btn(t("save"), "primary big", async () => {
       if (!site.value.trim()) return info(t("missing_title"), t("missing_msg"));
@@ -1451,7 +1585,7 @@ function entryDialog(id = null, prefill = null) {
       h("div", { class: "account-top" }, art, h("div", {}, h("h2", {}, t(id === null ? "dlg_title" : "dlg_edit")), what)),
       labeled(t("site_name"), site), labeled(t("site_web"), url), labeled(t("user_email"), user), h("div", { class: "lab" }, t("password"), passBox),
       btn(t("generate"), "", () => { pass.value = generatePassword(); }),
-      h("h3", {}, t("pasta_title")), h("div", { class: "shapes" }, ...shapes),
+      h("h3", {}, t("pasta_title")), h("div", { class: "shapes" }, ...shapes, ...(locked ? [locked] : [])),
       h("h3", {}, t("color_title")), h("div", { class: "colors" }, ...colors),
       h("div", { class: "two" }, btn(t("load_icon"), "", () => pickFile("image/*", async (file) => {
         try { look.logo = await thumbnail(file); draw(); } catch { info(t("error"), t("bad_image")); }
@@ -1637,6 +1771,47 @@ function subPage(here, title, rows) {
   page("settings", h("main", { class: "prefs" }, btn("‹ " + t("back"), "link st-back", settingsScreen), h("section", { class: "st-sec" }, h("h3", {}, title), ...rows)));
   if (first) scrollTo(0, 0);
 }
+// ------------------------------------------------------------------ Personalization: which shapes and colors are offered
+const hidden = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? "[]"); return Array.isArray(v) ? v : []; } catch { return []; } };
+const ownPasta = () => ALL_PASTA.filter((p) => PASTA.includes(p) || found(p));          // all the ones this phone has
+const allColors = () => COLORS.map((_, i) => i);
+const shownOf = (all, key) => { const off = hidden(key), on = all.filter((x) => !off.includes(x)); return on.length ? on : all; };
+const shownPasta = () => shownOf(ownPasta(), HIDE_PASTA);
+const shownColors = () => shownOf(allColors(), HIDE_COLOR);
+/** The list of one of the two, each with its name and its switch. At least one stays on. */
+function pickList(title, all, key, picture, name) {
+  return bottomSheet((d, done) => {
+    const box = h("div", { class: "sheet picklist" }), say = h("p", { class: "pick-say", role: "status" });
+    const keep = (off) => { try { localStorage.setItem(key, JSON.stringify(off)); } catch { /* for this time only */ } };
+    const draw = () => {
+      const on = shownOf(all(), key);
+      box.replaceChildren(h("div", { class: "pick-head" }, h("h2", {}, title), h("span", {}, t("n_of", { n: on.length, m: all().length })),
+        btn(t("all"), "link", () => { keep([]); say.textContent = ""; draw(); })),
+        ...all().map((x) => h("button", { type: "button", class: "pick-row", role: "switch", "aria-checked": String(on.includes(x)), onclick: () => {
+          if (on.length === 1 && on[0] === x) { say.textContent = t("min_one"); return; }
+          say.textContent = "";
+          keep(on.includes(x) ? [...hidden(key), x] : hidden(key).filter((y) => y !== x));
+          const at = d.scrollTop; draw(); d.scrollTop = at;
+        } }, picture(x), h("span", { class: "pick-name" }, name(x)), h("span", { class: `switch${on.includes(x) ? " on" : ""}`, "aria-hidden": "true" }))),
+        say, btn(t("done"), "primary big", () => done()));
+    };
+    draw();
+    d.append(box);
+  });
+}
+const pickSettings = () => {
+  const count = (on, all) => t("n_of", { n: on.length, m: all.length });
+  subPage(pickSettings, t("st_pick"), [
+    settingRow("pantry", t("pasta_title"), count(shownPasta(), ownPasta()), async () => {
+      await pickList(t("pasta_title"), ownPasta, HIDE_PASTA, (p) => tint(h("span", { class: "pick-pic" }, pastaSvg(p)), { color: 0 }), (p) => ALL_PASTA_NAMES[ALL_PASTA.indexOf(p)]);
+      if (vault) pickSettings();
+    }),
+    settingRow("pencil", t("color_title"), count(shownColors(), allColors()), async () => {
+      await pickList(t("color_title"), allColors, HIDE_COLOR, (i) => tint(h("span", { class: "pick-dot" }), { color: i }), (i) => t("col_" + i));
+      if (vault) pickSettings();
+    }),
+  ]);
+};
 const dataSettings = () => subPage(dataSettings, t("sec_data"), [
   settingRow("export", t("st_export"), t("st_export_sub"), exportVault),
   settingRow("import", t("st_import"), t("st_import_sub"), () => helpWindow("restore")),
@@ -1684,6 +1859,7 @@ function settingsScreen() {
         try { if (growing()) localStorage.setItem(GROW_KEY, "off"); else localStorage.removeItem(GROW_KEY); } catch { /* nothing to do */ }
         sizes = null;
       }), growing()),
+      settingRow("pencil", t("st_pick"), t("st_pick_sub"), pickSettings),
     ]],
     canNews() ? [t("sec_news"), [
       settingRow("bell", t("st_news"), t(kept(NEWS_KEY) === "on" ? "st_news_on" : "st_news_off"), later(() => {
@@ -1700,8 +1876,9 @@ function settingsScreen() {
   ].filter(Boolean);
   page("settings", h("main", { class: "prefs" }, canDrive() ? driveCard() : null,
     ...sections.map(([title, rows]) => h("section", { class: "st-sec" }, title ? h("h3", {}, title) : null, ...rows.filter(Boolean))),
-    canPay() ? h("section", { class: "st-sec" }, h("h3", {}, t("pay_section")), h("div", { class: "pay-card" }, h("p", {}, t("pay_free")), payButton())) : null,
-    h("p", { class: "st-foot" }, `NSS · Nonna's Secret Sauce · ${APP_VERSION}`)));
+    canPay() ? h("section", { class: "st-sec" }, h("h3", {}, t("pay_section")), h("div", { class: "pay-card" }, h("p", {}, t("pay_free")), payButton()),
+      CODE_KEY && !found("medaglione") ? btn(t("code_btn"), "link", async () => { if (await codeDialog()) settingsScreen(); }) : null) : null,
+    h("p", { class: "st-foot", onclick: versionTap }, `NSS · Nonna's Secret Sauce · ${APP_VERSION}`)));
   if (first) scrollTo(0, 0);
   if (before === pantry) slidePage(1);
 }
@@ -1766,7 +1943,7 @@ async function offerUpgrade() {
   await migrated(vault);
 }
 
-const SETTING_KEYS = [LOCK_KEY, LEAVE_KEY, GROW_KEY, AUTO_KEY, NEWS_KEY, NEWS_AT, NEWS_TAG, "dnm_lang"];
+const SETTING_KEYS = [LOCK_KEY, LEAVE_KEY, GROW_KEY, HIDE_PASTA, HIDE_COLOR, AUTO_KEY, NEWS_KEY, NEWS_AT, NEWS_TAG, "dnm_lang"];
 async function resetSettings() {
   if (!(await confirmBox(t("st_reset_set"), t("reset_set_confirm"), t("reset_btn")))) return;
   for (const k of SETTING_KEYS) { try { localStorage.removeItem(k); } catch { /* nothing to do */ } }

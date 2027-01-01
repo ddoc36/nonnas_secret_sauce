@@ -6,10 +6,19 @@
  *   use    {"device": [copies, fills]}: each device counts only its own, so counts are never lost or doubled
  *   pasta  its pasta format                  color  0-15, an index into COLORS (new ones only at the end)
  * Deleted accounts leave {"id": when} in data.gone, so they do not come back from the other device. */
-export const PASTA = ["penne", "rigatoni", "tortiglioni", "mezze", "paccheri", "ditali", "fusilli", "cavatappi", "farfalle", "conchiglie",
+export const PASTA = ["penne", "rigatoni", "mezze", "ditali", "fusilli", "cavatappi", "farfalle", "conchiglie",
   "orecchiette", "lumache", "casarecce", "mafalda", "gnocchetti", "radiatori"];
-export const PASTA_NAMES = ["Penne rigate", "Rigatoni", "Tortiglioni", "Mezze maniche", "Paccheri", "Ditali rigati", "Fusilli", "Cavatappi", "Farfalle",
+export const PASTA_NAMES = ["Penne rigate", "Rigatoni", "Mezze maniche", "Ditali rigati", "Fusilli", "Cavatappi", "Farfalle",
   "Conchiglie rigate", "Orecchiette", "Lumache rigate", "Casarecce", "Mafalda corta", "Gnocchetti sardi", "Radiatori"];
+// The two that have to be found first: never given to a new account on their own.
+export const HIDDEN = ["panzerotto", "stellina", "medaglione"];
+export const ALL_PASTA = [...PASTA, ...HIDDEN];
+// NSS 2.1.0 drops a format it does not know, and keeps a field it does not know. So in the file a found format is written as
+// "found", next to one of the old formats as "pasta"; in memory "pasta" is the found one. Same as sync.py.
+const STAND_IN = { panzerotto: "conchiglie", stellina: "farfalle", medaglione: "orecchiette" };
+/** The account as it is written in the file. */
+export const pack = (e) => (HIDDEN.includes(e.pasta) ? { ...e, pasta: STAND_IN[e.pasta], found: e.pasta } : e);
+export const ALL_PASTA_NAMES = [...PASTA_NAMES, "Panzerotto", "Stelline", "Medaglione"];
 export const COLORS = ["#E0452E", "#8A6BB8", "#7DB046", "#F09A2E", "#C43A60", "#EBC23C", "#3F9A68", "#F0A89C",
   "#4C7FC0", "#6DB9D8", "#2F9A92", "#DD7FA6", "#A9539B", "#9C6644", "#9B9A92", "#EFE4CE"];
 export const GROW_FROM = 5;                      // until the most used account has this many uses, all the tiles are equal
@@ -24,7 +33,11 @@ const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join(""
 export function clean(e) {
   if (!(typeof e.id === "string" && e.id.length >= 8 && e.id.length <= 64) || e.id === "__proto__") delete e.id;
   if (!count(e.mod)) delete e.mod;
-  if (!PASTA.includes(e.pasta)) delete e.pasta;
+  if (HIDDEN.includes(e.found)) {
+    if (e.pasta === STAND_IN[e.found]) e.pasta = e.found;
+    delete e.found;                                  // otherwise another format was chosen on a 2.1.0 device: that one counts
+  }
+  if (!ALL_PASTA.includes(e.pasta)) delete e.pasta;
   if (!(count(e.color) && e.color < COLORS.length)) delete e.color;
   if (has(e, "use")) {
     const ok = plain(e.use) ? pairs(e.use).filter(([, v]) => Array.isArray(v) && v.length === 2 && v.every(count)) : [];
